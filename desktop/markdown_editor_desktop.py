@@ -94,8 +94,12 @@ class Api:
     def _show(self, doc, text):
         self._doc, self._dirty = doc, False
         self._window.evaluate_js(
-            f"md.load({json.dumps(text)}, {json.dumps(doc.base_url)})")
+            f"md.load({json.dumps(text)}, {json.dumps(doc.base_url)}, "
+            f"{json.dumps(doc.notes)})")
         self._title()
+        if doc.notes_broken:
+            self._confirm(f"Заметки не загружены: {common.notes_path(doc.file)} — "
+                          "не файл заметок редактора, он останется как есть.")
 
     def _load(self, path):
         try:
@@ -201,7 +205,8 @@ class Api:
             self._write(self._doc.path)
 
     def _write(self, path):
-        text = json.loads(self._window.evaluate_js("md.get()"))["markdown"]
+        data = json.loads(self._window.evaluate_js("md.get()"))
+        text, self._doc.notes = data["markdown"], data["notes"]
         try:
             folder = self._doc.offers_folder(text, path)
         except (OSError, UnicodeDecodeError):
@@ -234,7 +239,8 @@ class Api:
         # При переносе в .mdz пути картинок меняются: страница перечитывает текст.
         method = "md.load" if shown != text else "md.markSaved"
         self._window.evaluate_js(
-            f"{method}({json.dumps(shown)}, {json.dumps(self._doc.base_url)})")
+            f"{method}({json.dumps(shown)}, {json.dumps(self._doc.base_url)}, "
+            f"{json.dumps(self._doc.notes)})")
         self._title()
 
     def _closing(self):

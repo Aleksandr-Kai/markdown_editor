@@ -136,6 +136,35 @@ div[data-type="frontmatter"], pre[data-type="frontmatter"] { font-size: 10pt; co
 span[data-type="html"] { font-family: monospace; font-size: 9pt; color: var(--dim); }
 span[data-type="html"][data-value^="<!--"] { display: none; }
 
+/* Маркер и комментарии на полях */
+.note { border-radius: 2px; }
+.note-yellow { background: rgb(255 214 0 / 0.4); }
+.note-green { background: rgb(60 200 90 / 0.35); }
+.note-blue { background: rgb(60 150 255 / 0.35); }
+.note-pink { background: rgb(255 80 160 / 0.35); }
+.note-comment { background: rgb(255 150 40 / 0.22); border-bottom: 2px solid rgb(255 150 40); }
+.note-comment.active { background: rgb(255 150 40 / 0.5); }
+#editor { position: relative; }
+#editor.has-notes .milkdown { padding-right: 260px; }
+#notes { position: absolute; top: 0; right: 8px; width: 240px; }
+#notes .card {
+  position: absolute; box-sizing: border-box; width: 100%; padding: 6px 8px;
+  background: var(--chrome); border-radius: 8px; border-left: 3px solid rgb(255 150 40);
+  font-size: 10pt; line-height: 1.4;
+}
+#notes .card.active { box-shadow: 0 2px 12px rgb(0 0 0 / 0.35); }
+#notes .card.orphan { border-left-color: var(--dim); }
+#notes .quote {
+  color: var(--dim); font-style: italic; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#notes textarea {
+  box-sizing: border-box; width: 100%; resize: none; overflow: hidden; font: inherit; color: inherit;
+  background: var(--bg); border: 1px solid color-mix(in srgb, var(--fg) 20%, transparent);
+  border-radius: 4px; margin: 4px 0; padding: 3px 5px;
+}
+#notes .foot { display: flex; justify-content: space-between; align-items: center; color: var(--dim); }
+#notes button { min-height: 22px; padding: 0 8px; font-size: 9pt; }
+
 /* Значок у тега <img>, миниатюра и просмотрщик */
 button.img-icon {
   display: inline-flex; vertical-align: middle; align-items: center; justify-content: center;

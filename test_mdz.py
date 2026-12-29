@@ -1,5 +1,7 @@
 import tempfile
 import unittest
+
+import pack
 import zipfile
 from pathlib import Path
 
@@ -113,6 +115,51 @@ class MdzTest(unittest.TestCase):
             doc.save_to_folder(text, doc.path)
         self.assertEqual((self.dir / "s/a/a.md").read_text(), "чужой")
         self.assertTrue(doc.path.exists())
+
+    NOTES = '{"version": 1, "items": [{"quote": "x"}]}'
+
+    def test_notes_live_beside_the_document(self):
+        doc, text = Document.open(self.put("a.md", "x\n"))
+        self.assertEqual((doc.notes, doc.notes_broken), ("", False))
+        doc.notes = self.NOTES
+        doc.save(text)
+        sidecar = self.dir / "a.md.notes.json"
+        self.assertEqual(Document.open(doc.path)[0].notes, self.NOTES)
+        doc.save(text, self.dir / "b.md")
+        self.assertTrue(sidecar.exists() and (self.dir / "b.md.notes.json").exists())
+        doc.notes = ""
+        doc.save(text)
+        self.assertFalse((self.dir / "b.md.notes.json").exists())
+        self.assertTrue(sidecar.exists())
+
+    def test_foreign_notes_file_is_kept(self):
+        sidecar = self.put("a.md.notes.json", "чужое")
+        doc, text = Document.open(self.put("a.md", "x\n"))
+        self.assertTrue(doc.notes_broken)
+        doc.save(text)
+        doc.notes = self.NOTES
+        with self.assertRaises(OSError):
+            doc.save("y\n")
+        self.assertEqual((sidecar.read_text(), doc.path.read_text()), ("чужое", "x\n"))
+
+    def test_notes_travel_with_mdz_folder_and_zip(self):
+        self.put("s/p.png", "P")
+        self.put("s/a.md.notes.json", self.NOTES)
+        doc, text = Document.open(self.put("s/a.md", "![p](p.png) x\n"))
+        pack.Pack(doc.path).write(self.dir / "out.zip")
+        self.assertIn("a.md.notes.json", zipfile.ZipFile(self.dir / "out.zip").namelist())
+        self.assertFalse(doc.offers_folder(text, doc.path))
+        shown = doc.save(text, self.dir / "m.mdz")
+        self.assertIn("index.md.notes.json", zipfile.ZipFile(self.dir / "m.mdz").namelist())
+        again = Document.open(self.dir / "m.mdz")[0]
+        self.assertEqual((again.notes, again.extras), (self.NOTES, []))
+        (self.dir / "out").mkdir()
+        again.save(shown, self.dir / "out/back.md")
+        self.assertEqual((self.dir / "out/back.md.notes.json").read_text(), self.NOTES)
+        other, text = Document.open(self.dir / "s/a.md")
+        other.save_to_folder(text, other.path)
+        self.assertTrue((self.dir / "s/a/a.md.notes.json").exists())
+        self.assertFalse((self.dir / "s/a.md.notes.json").exists())
 
     def test_back_to_md_does_not_overwrite(self):
         path = self.archive(**{"index.md": "![a](a.png)\n", "a.png": "A"})

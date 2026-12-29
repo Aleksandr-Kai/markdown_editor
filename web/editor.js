@@ -26,10 +26,12 @@ import { keymap } from "@milkdown/kit/prose/keymap";
 import { splitImages, imageIcon, replaceButton, hideHint } from "./preview.js";
 import { takeWidths, putWidths, applyWidths } from "./tablewidth.js";
 import { sourceEditor } from "./sourcebox.js";
+import { notesPlugin, highlight, comment, loadNotes, serializeNotes } from "./notes.js";
 
 let editor = null;
 let base = "";
 let saved = "";
+let savedNotes = "";
 let stateTimer = 0;
 let mode = "rich"; // "rich", "source" (разметка вместо документа) или "split"
 const options = { resizeColumns: false };
@@ -46,6 +48,7 @@ export function send(message) {
 }
 
 const view = () => editor.ctx.get(editorViewCtx);
+const isDirty = () => markdown() !== saved || serializeNotes() !== savedNotes;
 const parse = (text) => editor.ctx.get(remarkCtx).parse(text);
 const sourceBox = () => document.getElementById("source");
 
@@ -127,7 +130,7 @@ function currentState() {
     chars: text.length,
     // Кнопки оформления работают с документом, а не с разметкой.
     tools: mode !== "source" && document.activeElement !== sourceBox(),
-    dirty: markdown() !== saved,
+    dirty: isDirty(),
   };
 }
 
@@ -340,6 +343,8 @@ const COMMANDS = {
   replaceImage,
   retargetImage: ({ from, to }) => retargetImage(from, to),
   table: insertTable,
+  highlight: (color) => highlight(view(), color),
+  comment: () => comment(view()),
   rowBefore: () => editor.action(callCommand(addRowBeforeCommand.key)),
   rowAfter: () => editor.action(callCommand(addRowAfterCommand.key)),
   // Без строки заголовков таблица в markdown невозможна.
@@ -376,7 +381,11 @@ const resizeGate = $prose(() => new Plugin({
   props: { handleDOMEvents: { mousemove: () => !options.resizeColumns } },
 }));
 
+const notes = $prose(notesPlugin);
+
 const keys = $prose(() => keymap({
+  "Mod-Shift-m": () => { highlight(view(), "yellow"); return true; },
+  "Mod-Alt-m": () => { comment(view()); return true; },
   "Mod-k": () => { send({ type: "ask-link" }); listeners.forEach((f) => f(null, "link")); return true; },
   "Mod-0": () => { setHeading(0); return true; },
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) =>
@@ -453,11 +462,11 @@ export async function start(root) {
     })
     .use(commonmark).use(resizeGate).use(columnResizingPlugin).use(gfm).use(frontmatter).use(taskCheckboxPlugin)
     .use(history).use(clipboard).use(trailing).use(cursor)
-    .use(imageView).use(htmlView).use(keys).use(reporter)
+    .use(imageView).use(htmlView).use(keys).use(notes).use(reporter)
     .create();
 
   window.md = {
-    load(text, baseUrl = "") {
+    load(text, baseUrl = "", notesText = "") {
       base = baseUrl;
       hideHint();
       clearTimeout(rawTimer);
@@ -467,7 +476,9 @@ export async function start(root) {
       const source = takeWidths(text, parse);
       editor.action(replaceAll(source.text, true));
       view().dispatch(applyWidths(view().state, source.widths));
+      loadNotes(view(), notesText, reportSoon);
       saved = markdown();
+      savedNotes = serializeNotes();
       const v = view();
       v.dispatch(v.state.tr.setSelection(TextSelection.atStart(v.state.doc)));
       window.scrollTo(0, 0);
@@ -475,10 +486,12 @@ export async function start(root) {
       reportSoon();
     },
     /** Для сохранения и проверки перед закрытием. */
-    get: () => JSON.stringify({ markdown: markdown(), dirty: markdown() !== saved }),
-    markSaved(text, baseUrl) {
+    get: () => JSON.stringify(
+      { markdown: markdown(), notes: serializeNotes(), dirty: isDirty() }),
+    markSaved(text, baseUrl, notesText) {
       // text — то, что реально записано: пока писали файл, правки могли продолжиться.
       saved = text;
+      savedNotes = notesText ?? serializeNotes();
       if (baseUrl !== undefined && baseUrl !== base) {
         base = baseUrl;
         view().dom.querySelectorAll("img[data-src]").forEach((img) => {

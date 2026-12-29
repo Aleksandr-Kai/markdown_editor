@@ -267,6 +267,9 @@ class Window(Gtk.ApplicationWindow):
                                  [("rows", "Строк", (3, 2)), ("cols", "Столбцов", (3, 1))],
                                  "table", label="Таблица"),
              self.button("Горизонтальная черта", label="—", command="hr")],
+            [self.marker_button(),
+             self.button("Комментарий к выделенному (Ctrl+Alt+M)", label="Комментарий",
+                         command="comment")],
         ]
         for widgets in groups:
             bar.append(self.linked(*widgets))
@@ -350,6 +353,19 @@ class Window(Gtk.ApplicationWindow):
 
         popover.connect("map", opened)
         ok.connect("clicked", apply)
+        return button
+
+    def marker_button(self):
+        button = Gtk.MenuButton(label="Маркер", focus_on_click=False,
+                                tooltip_text="Выделить маркером (Ctrl+Shift+M — жёлтым)")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        for text, color in (("Жёлтый", "yellow"), ("Зелёный", "green"), ("Голубой", "blue"),
+                            ("Розовый", "pink"), ("Убрать маркер", None)):
+            item = Gtk.Button(label=text)
+            item.connect("clicked", lambda *_, c=color:
+                         (button.popdown(), self.run("highlight", c)))
+            box.append(item)
+        button.set_popover(Gtk.Popover(child=box))
         return button
 
     def build_table_actions(self, menu):
@@ -579,6 +595,7 @@ class Window(Gtk.ApplicationWindow):
         """then(markdown, изменён ли)."""
         def got(text):
             data = json.loads(text)
+            self.doc.notes = data["notes"]
             then(data["markdown"], data["dirty"])
 
         self.js("md.get()", got)
@@ -658,8 +675,13 @@ class Window(Gtk.ApplicationWindow):
 
     def show_document(self, doc, text):
         self.doc, self.dirty = doc, False
-        self.js(f"md.load({json.dumps(text)}, {json.dumps(doc.base_url)})")
+        self.js(f"md.load({json.dumps(text)}, {json.dumps(doc.base_url)}, "
+                f"{json.dumps(doc.notes)})")
         self.update_title()
+        if doc.notes_broken:
+            self.show_error("Заметки не загружены",
+                            f"{common.notes_path(doc.file)}\nЭто не файл заметок редактора, "
+                            "он останется как есть.")
         self.web.grab_focus()
 
     def confirm_discard(self, then):
@@ -811,9 +833,9 @@ class Window(Gtk.ApplicationWindow):
         self.dirty = False
         base = json.dumps(self.doc.base_url)
         if text != markdown:  # пути картинок изменились при переносе в .mdz
-            self.js(f"md.load({json.dumps(text)}, {base})")
+            self.js(f"md.load({json.dumps(text)}, {base}, {json.dumps(self.doc.notes)})")
         else:
-            self.js(f"md.markSaved({json.dumps(text)}, {base})")
+            self.js(f"md.markSaved({json.dumps(text)}, {base}, {json.dumps(self.doc.notes)})")
         self.update_title()
         if then:
             then()

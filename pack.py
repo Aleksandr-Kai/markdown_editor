@@ -83,16 +83,19 @@ def inside(path, folder):
     return Path(path).is_relative_to(folder)
 
 
+NOTES = ".notes.json"  # маркер и комментарии к документу
+
+
 class Pack:
     """Что попадёт в архив. Создание только читает файлы."""
 
     def __init__(self, document, data=None, main_name=None, inside_only=False,
-                 extras=()):
-        """data заменяет содержимое документа на диске. main_name — его имя в архиве.
+                 extras=(), add=None):
+        """add — {имя в архиве: содержимое} сверх найденных файлов. data заменяет содержимое документа на диске. main_name — его имя в архиве.
         inside_only: не брать ничего вне папки документа."""
         document = Path(os.path.abspath(document))
         self.document, self.root = document, document.parent
-        self.missing, self.skipped = [], []
+        self.missing, self.skipped, self.add = [], [], dict(add or {})
         self._texts = {}  # markdown-файл: (текст, [(начало, конец, вид, цель, хвост)])
         files, queue = [document], [document]
         while queue:
@@ -125,6 +128,12 @@ class Pack:
                         queue.append(target)
             self._texts[source] = (text, links)
         files += [Path(p) for p in extras if Path(p) not in files and Path(p).is_file()]
+        # Заметки лежат рядом с документом и ссылок на них в тексте нет.
+        if main_name is None:
+            for source in list(self._texts):
+                notes = source.with_name(source.name + NOTES)
+                if notes.is_file() and not self._outside(notes) and notes not in files:
+                    files.append(notes)
         self._name(files, main_name)
 
     def _outside(self, path):
@@ -207,6 +216,8 @@ class Pack:
                         z.writestr(name, self.content(path))
                     else:
                         z.write(path, name)
+                for name, content in self.add.items():
+                    z.writestr(name, content)
             try:
                 mode = archive.stat().st_mode & 0o7777
             except FileNotFoundError:

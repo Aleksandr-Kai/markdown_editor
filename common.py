@@ -79,6 +79,8 @@ class Document:
         self.path, self.crlf, self.bom, self.stamp = None, False, False, None
         self.work, self.main, self.extras = None, None, []
         self.known_images, self.mdz_declined, self.folder_declined = set(), False, False
+        # Текст файла заметок. Непонятный файл не трогается (notes_broken).
+        self.notes, self.notes_broken = "", False
 
     @property
     def name(self):
@@ -111,6 +113,10 @@ class Document:
             data = source.read_bytes()
         except FileNotFoundError:
             return doc, ""
+        notes = notes_path(source)
+        if notes.is_file():
+            content = read_notes(notes)
+            doc.notes, doc.notes_broken = content or "", content is None
         doc.bom = data.startswith(b"\xef\xbb\xbf")
         text = data.decode("utf-8-sig")
         doc.crlf = "\r\n" in text
@@ -118,7 +124,9 @@ class Document:
         if doc.work:
             # То, на что документ не ссылался уже при открытии, сохраняется как есть.
             used = pack.Pack(doc.main, inside_only=True).names
-            doc.extras = [p for p in doc.work.rglob("*") if p.is_file() and p not in used]
+            own = None if doc.notes_broken else notes_path(doc.main)
+            doc.extras = [p for p in doc.work.rglob("*")
+                          if p.is_file() and p not in used and p != own]
         else:
             doc.stamp = doc.path.stat().st_mtime_ns
         doc.known_images = doc.images(text)
@@ -143,7 +151,8 @@ class Document:
         if not pack.local_images(text, source.parent):
             return False
         linked = pack.Pack(source, data=self._encode(text)).names
-        related = {os.path.abspath(p) for p in [path, source, *linked]}
+        related = {os.path.abspath(p) for p in
+                   [path, source, notes_path(path), notes_path(source), *linked]}
         parents = {str(parent) for p in related for parent in Path(p).parents}
         try:
             with os.scandir(path.parent) as entries:
@@ -188,9 +197,13 @@ class Document:
             if os.path.isabs(parsed[0]) or os.path.normpath(parsed[0]) != os.path.normpath(wanted):
                 text = text[:start] + pack.format_target(wanted, parsed[1], raw, kind) + text[end:]
         old = self.path
+        self._check_notes(target)
         self._write(self._encode(text), target)
+        self._save_notes(target)
         if moving:
             old.unlink(missing_ok=True)  # только после успешной записи нового
+            if not self.notes_broken:
+                notes_path(old).unlink(missing_ok=True)
         self.known_images = self.images(text)
         return text
 
@@ -227,7 +240,8 @@ class Document:
         # системы файлы, которых пользователь не выбирал.
         source = self.file or work_folder() / MAIN
         return pack.Pack(source, data=self._encode(text), main_name=MAIN,
-                         inside_only=bool(self.work), extras=self.extras)
+                         inside_only=bool(self.work), extras=self.extras,
+                         add={MAIN + pack.NOTES: self.notes.encode()} if self.notes else None)
 
     def image_src(self, image):
         """Путь для выбранной картинки; в .mdz она копируется внутрь."""
@@ -264,6 +278,8 @@ class Document:
         пути картинок из других папок меняются."""
         path = Path(path).absolute() if path else self.path
         if is_mdz(path):
+            if self.notes and self.notes_broken:
+                raise OSError("В архиве есть непонятный файл заметок, заменить его нельзя.")
             self.bundle(text).write(path)
             if self.work:
                 self.path, self.stamp = path, path.stat().st_mtime_ns
@@ -271,10 +287,14 @@ class Document:
                 new, text = Document.open(path)
                 self.__dict__.update(new.__dict__)
         else:
+            self._check_notes(path)
             if self.work:
                 self._export(text, path)
                 self.work, self.main, self.extras = None, None, []
+            elif self.path != path:
+                self.notes_broken = False  # чужой непонятный файл остался у старого
             self._write(self._encode(text), path)
+            self._save_notes(path)
         self.known_images = self.images(text)
         return text
 
@@ -290,25 +310,56 @@ class Document:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
 
+    def _check_notes(self, document):
+        """До записи чего-либо: непонятный файл заметок не затирается."""
+        notes = notes_path(document)
+        if self.notes and notes.exists() and read_notes(notes) is None:
+            raise OSError(f"Это не файл заметок редактора, заменить его нельзя: {notes}")
+
+    def _save_notes(self, document):
+        notes = notes_path(document)
+        if self.notes:
+            replace_file(self.notes.encode(), notes)
+        elif document == self.path and notes.exists() and read_notes(notes) is not None:
+            notes.unlink()  # все заметки удалены
+
     def _write(self, data, path):
         """Через временный файл: при сбое старое содержимое остаётся."""
-        target = Path(os.path.realpath(path))  # ссылку не заменяем файлом
-        try:
-            mode = target.stat().st_mode & 0o7777
-        except FileNotFoundError:
-            umask = os.umask(0)
-            os.umask(umask)
-            mode = 0o666 & ~umask
-        fd, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
-        try:
-            with os.fdopen(fd, "wb") as f:
-                f.write(data)
-            os.chmod(temp, mode)
-            os.replace(temp, target)
-        except BaseException:
-            Path(temp).unlink(missing_ok=True)
-            raise
-        self.path, self.stamp = path, target.stat().st_mtime_ns
+        replace_file(data, path)
+        self.path, self.stamp = path, Path(path).stat().st_mtime_ns
+
+
+def notes_path(document):
+    document = Path(document)
+    return document.with_name(document.name + pack.NOTES)
+
+
+def read_notes(path):
+    """Содержимое файла заметок или None, если это что-то другое."""
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+        return text if isinstance(json.loads(text)["items"], list) else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def replace_file(data, path):
+    target = Path(os.path.realpath(path))  # ссылку не заменяем файлом
+    try:
+        mode = target.stat().st_mode & 0o7777
+    except FileNotFoundError:
+        umask = os.umask(0)
+        os.umask(umask)
+        mode = 0o666 & ~umask
+    fd, temp = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+        os.chmod(temp, mode)
+        os.replace(temp, target)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
 
 
 # Справка, общая для всех оболочек: (раздел, [(что набрать или нажать, действие)]).
@@ -328,6 +379,7 @@ HELP = (
     ("Оформление", (
         ("Ctrl+B", "Жирный"), ("Ctrl+I", "Курсив"), ("Ctrl+Alt+X", "Зачёркнутый"),
         ("Ctrl+E", "Код в строке"), ("Ctrl+K", "Ссылка"),
+        ("Ctrl+Shift+M", "Маркер"), ("Ctrl+Alt+M", "Комментарий"),
         ("Ctrl+1 … Ctrl+6", "Заголовок"), ("Ctrl+0", "Обычный текст"),
         ("Ctrl+Shift+B", "Цитата"), ("Ctrl+Alt+C", "Блок кода"),
         ("Ctrl+Alt+8", "Маркированный список"), ("Ctrl+Alt+7", "Нумерованный список"),

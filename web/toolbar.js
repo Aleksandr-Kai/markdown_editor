@@ -92,6 +92,19 @@ export function buildToolbar() {
     for (const node of tableActions.querySelectorAll("button")) node.disabled = !last.table;
     popover.append(tableActions);
   });
+  const marker = button("Маркер", "Выделить маркером (Ctrl+Shift+M — жёлтым)", () => {
+    const pick = (label, color) => button(label, label, () => {
+      popover.hidden = true;
+      run("highlight", color);
+    });
+    popover.replaceChildren(el("div", { className: "recent" },
+      pick("Жёлтый", "yellow"), pick("Зелёный", "green"), pick("Голубой", "blue"),
+      pick("Розовый", "pink"), pick("Убрать маркер", null)));
+    popover.hidden = false;
+    const box = marker.getBoundingClientRect();
+    popover.style.top = `${box.bottom + 4}px`;
+    popover.style.left = `${Math.max(8, Math.min(box.left, innerWidth - popover.offsetWidth - 8))}px`;
+  });
   const clamp = (n, min) => Math.min(Math.max(Math.round(n) || min, min), 50);
 
   const block = el("select", {
@@ -202,6 +215,8 @@ export function buildToolbar() {
       button("⇥", "Увеличить вложенность (Tab)", () => run("indent"))),
     group(tool("quote", "Цитата", "Цитата"), tool("codeblock", "Блок кода", "Блок кода"),
       link, image, table, button("—", "Горизонтальная черта", () => run("hr"))),
+    group(marker, button("Комментарий", "Комментарий к выделенному (Ctrl+Alt+M)",
+      () => run("comment"))),
     group(settings, help, about),
   );
 

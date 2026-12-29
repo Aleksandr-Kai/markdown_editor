@@ -1,0 +1,38 @@
+# Сборка MarkdownEditor.exe: PyInstaller не умеет собирать под Windows из Linux.
+name: Windows exe
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Сборка
+        shell: cmd
+        run: desktop\build.bat
+      - name: Проверка, что программа не падает при запуске
+        shell: pwsh
+        run: |
+          $app = Start-Process release\MarkdownEditor.exe -PassThru
+          Start-Sleep 20
+          if ($app.HasExited) { throw "exe завершился с кодом $($app.ExitCode)" }
+          taskkill /T /F /PID $app.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MarkdownEditor-windows
+          path: release/MarkdownEditor.exe
+  tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m unittest test_common test_pack test_mdz
+        env:
+          PYTHONUTF8: "1"

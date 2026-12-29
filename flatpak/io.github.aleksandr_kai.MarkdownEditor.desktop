@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Markdown Editor
+Comment=Редактор markdown с форматированием на лету
+Exec=markdown-editor %F
+Icon=io.github.aleksandr_kai.MarkdownEditor
+Terminal=false
+Categories=Office;WordProcessor;
+MimeType=text/markdown;text/x-markdown;application/x-mdz;
+StartupWMClass=io.github.aleksandr_kai.MarkdownEditor

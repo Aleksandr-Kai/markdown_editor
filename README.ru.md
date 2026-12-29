@@ -83,6 +83,25 @@ sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
 
 Ярлык и команда ссылаются на папку проекта, поэтому после установки не перемещайте её.
 
+### Flatpak
+
+Для тех, кто не хочет ставить зависимости. Сборка один раз требует flatpak и сборщика:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+```bash
+flatpak install --user flathub org.flatpak.Builder
+```
+
+```bash
+./flatpak/build.sh
+```
+
+Скрипт устанавливает программу и кладёт `MarkdownEditor.flatpak` в папку `release`. Доступ
+к файлам у неё полный: рядом с документом лежат картинки и файл заметок.
+
 ## Запуск в Windows и macOS
 
 Нужен Python 3.10 или новее. В Windows нужен ещё WebView2, в Windows 10 и 11 он обычно есть.
@@ -96,6 +115,8 @@ python desktop/markdown_editor_desktop.py
 ```
 
 `desktop\build.bat` собирает один exe-файл в папку `release`.
+
+Тот же exe собирает GitHub Actions (`Windows exe`): запуском вручную или по тегу `v*`.
 
 ## Формат .mdz
 

@@ -84,6 +84,26 @@ This also adds the `mdedit file.md` command, usable from any folder.
 
 The menu entry and the command point to the project folder, so do not move it afterwards.
 
+### Flatpak
+
+For those who do not want to install the dependencies. Building needs flatpak and, once,
+the builder:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+```bash
+flatpak install --user flathub org.flatpak.Builder
+```
+
+```bash
+./flatpak/build.sh
+```
+
+The script installs the app and puts `MarkdownEditor.flatpak` into `release`. The app has
+access to all your files: images and the notes file live next to the document.
+
 ## Running on Windows and macOS
 
 You need Python 3.10 or newer. Windows also needs WebView2, usually present on Windows 10
@@ -98,6 +118,8 @@ python desktop/markdown_editor_desktop.py
 ```
 
 `desktop\build.bat` builds a single exe into the `release` folder.
+
+GitHub Actions (`Windows exe`) builds the same exe, started by hand or by a `v*` tag.
 
 ## The .mdz format
 

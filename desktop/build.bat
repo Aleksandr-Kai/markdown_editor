@@ -1,4 +1,5 @@
 @echo off
+chcp 65001 >nul
 rem Собирает MarkdownEditor.exe. Нужны Python 3.10+ и готовая папка dist.
 cd /d "%~dp0.."
 python -m pip install -r desktop\requirements.txt pyinstaller || exit /b 1

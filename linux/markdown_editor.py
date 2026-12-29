@@ -5,6 +5,7 @@
 Всё идёт через GTK, поэтому под Wayland приложение работает нативно.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -22,7 +23,8 @@ import common  # noqa: E402
 import pack  # noqa: E402
 
 # Совпадает с именем .desktop-файла: по нему Wayland находит значок приложения.
-APP_ID = "local.MarkdownEditor"
+# Во Flatpak имя задаёт сама упаковка (FLATPAK_ID).
+APP_ID = os.environ.get("FLATPAK_ID", "local.MarkdownEditor")
 SETTINGS = Path(GLib.get_user_config_dir()) / "markdown-editor" / "settings.json"
 
 # Фон области текста, пока страница не нарисовалась; остальные цвета в web/style.css.

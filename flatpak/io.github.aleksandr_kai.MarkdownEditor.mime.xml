@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-mdz">
+    <comment>Markdown document with attachments</comment>
+    <comment xml:lang="ru">Документ Markdown с вложениями</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.mdz"/>
+  </mime-type>
+</mime-info>

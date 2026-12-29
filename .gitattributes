@@ -1,0 +1,2 @@
+# cmd.exe надёжно читает только файлы с CRLF.
+*.bat text eol=crlf

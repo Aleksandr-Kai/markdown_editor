@@ -1,0 +1,30 @@
+id: io.github.aleksandr_kai.MarkdownEditor
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: markdown-editor
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # Ссылки и картинки открываются из сети.
+  - --share=network
+  # Рядом с документом лежат картинки и файл заметок, а порталы дают доступ
+  # только к выбранному файлу.
+  - --filesystem=host
+modules:
+  - name: markdown-editor
+    buildsystem: simple
+    build-commands:
+      - install -d /app/share/markdown-editor
+      - cp -r common.py pack.py linux dist /app/share/markdown-editor/
+      - install -Dm755 flatpak/markdown-editor.sh /app/bin/markdown-editor
+      - install -Dm644 flatpak/$FLATPAK_ID.desktop -t /app/share/applications
+      - install -Dm644 flatpak/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 flatpak/$FLATPAK_ID.mime.xml /app/share/mime/packages/$FLATPAK_ID.xml
+      - install -Dm644 linux/icons/hicolor/scalable/apps/local.MarkdownEditor.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg
+    sources:
+      - type: dir
+        path: ..
+        skip: [.git, .flatpak-builder, node_modules, build, release]

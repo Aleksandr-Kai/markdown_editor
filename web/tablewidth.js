@@ -1,6 +1,7 @@
-// Ширины колонок. В markdown-таблице записать их негде, поэтому они лежат
-// в комментарии перед таблицей: <!-- colwidths: 300,0,120 --> (0 — авто).
-// Другие программы такой комментарий не показывают.
+// Ширины колонок. В markdown-таблице записать их негде, поэтому они лежат в файле
+// заметок: {header, index, widths}, 0 в widths — авто. Таблица узнаётся по строке
+// заголовков. Комментарий <!-- colwidths: … --> из прежней версии читается и
+// переносится туда же.
 const COMMENT = /^<!--\s*colwidths:\s*([\d,\s]+?)\s*-->$/;
 
 /** Таблицы markdown-дерева по порядку, с комментарием перед каждой, если есть. */
@@ -55,21 +56,41 @@ function tableNodes(doc) {
   return found;
 }
 
-/** Дописывает комментарии к сериализованному тексту документа. */
-export function putWidths(text, doc, parse) {
-  const widths = tableNodes(doc).map(({ node }) => widthsOf(node));
-  if (!widths.some(Boolean)) return text;
-  const found = tables(parse(text));
-  for (let i = found.length - 1; i >= 0; i--) {
-    if (!widths[i]) continue;
-    const start = found[i].table.position.start.offset;
-    const from = lineStart(text, start);
-    const prefix = text.slice(from, start);
-    if (!/^[ \t>]*$/.test(prefix)) continue; // таблица на одной строке с маркером списка
-    text = `${text.slice(0, from)}${prefix}<!-- colwidths: ${widths[i].join(",")} -->\n`
-      + text.slice(from);
+const headerOf = (table) => {
+  const cells = [];
+  table.firstChild.forEach((cell) => cells.push(cell.textContent));
+  return cells.join(" | ");
+};
+
+/** Записи о ширинах для файла заметок. */
+export function widthEntries(doc) {
+  return tableNodes(doc).flatMap(({ node }, index) => {
+    const widths = widthsOf(node);
+    return widths ? [{ header: headerOf(node), index, widths }] : [];
+  });
+}
+
+/** Раскладывает записи по таблицам документа: ширины по номерам таблиц. */
+export function matchWidths(doc, entries) {
+  const headers = tableNodes(doc).map(({ node }) => headerOf(node));
+  const widths = [];
+  const rest = [];
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!Array.isArray(entry?.widths)) continue;
+    // Сначала по заголовкам, ближайшая по номеру.
+    const same = headers.map((h, i) => i)
+      .filter((i) => headers[i] === entry.header && !widths[i])
+      .sort((a, b) => Math.abs(a - entry.index) - Math.abs(b - entry.index));
+    if (same.length) widths[same[0]] = entry.widths.map(Number);
+    else rest.push(entry);
   }
-  return text;
+  // Заголовок переименовали: остаётся место таблицы и число колонок.
+  for (const entry of rest) {
+    const columns = headers[entry.index]?.split(" | ").length;
+    if (!widths[entry.index] && columns === entry.widths.length)
+      widths[entry.index] = entry.widths.map(Number);
+  }
+  return widths;
 }
 
 /** Транзакция, задающая ширины загруженным таблицам. */

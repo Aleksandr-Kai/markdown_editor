@@ -136,19 +136,30 @@ class Document:
         return pack.local_images(text, self.file.parent) if self.file else set()
 
     def offers_mdz(self, text, path):
-        """Пора ли предложить .mdz: в обычном документе появилась новая картинка."""
+        """Пора ли предложить .mdz: у обычного документа есть заметки или появилась
+        новая картинка. Старые картинки не повод: иначе спрашивали бы у каждого README."""
         return (not is_mdz(path) and not self.work and not self.mdz_declined
-                and bool(self.images(text) - self.known_images))
+                and (bool(self.notes) or bool(self.images(text) - self.known_images)))
+
+    def attached(self, text, path):
+        """Что хранится отдельно от текста, словами для предупреждения."""
+        path = Path(path).absolute()
+        found = []
+        if pack.local_images(text, (self.file or path).parent):
+            found.append("картинки")
+        if self.notes:
+            found.append(f"комментарии и оформление в файле «{notes_path(path).name}»")
+        return " и ".join(found)
 
     def offers_folder(self, text, path):
-        """Пора ли предложить свою папку: у документа есть картинки, а рядом
-        с ним лежат посторонние файлы."""
+        """Пора ли предложить свою папку: у документа есть связанные файлы, а рядом
+        с ним лежат посторонние."""
         path = Path(path).absolute()
         if (is_mdz(path) or self.work or self.folder_declined
                 or path.parent.name == path.stem):
             return False
         source = self.file or path
-        if not pack.local_images(text, source.parent):
+        if not self.attached(text, path):
             return False
         linked = pack.Pack(source, data=self._encode(text)).names
         related = {os.path.abspath(p) for p in
@@ -451,7 +462,7 @@ class Recent:
 
 class Preferences:
     """Настройки программы. theme: "light", "dark" или None — как в системе.
-    resize_columns: менять ширину колонок мышью (пишет комментарий в файл)."""
+    resize_columns: менять ширину колонок мышью."""
 
     def __init__(self, store=None):
         self.store = Path(store) if store else config_dir() / "preferences.json"

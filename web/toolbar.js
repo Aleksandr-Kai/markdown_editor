@@ -231,7 +231,10 @@ export function buildToolbar() {
     toggles.codeblock.classList.toggle("on", state.block === "code");
     block.value = state.block.startsWith("h") ? state.block[1] : 0;
     for (const node of [...bar.children].slice(1, -1)) node.inert = !state.tools;
+    const attached = [state.images && `картинки — ${state.images}`, state.notes && "заметки"]
+      .filter(Boolean).join(", ");
     counters.textContent = `Слов: ${state.words}   |   Знаков: ${state.chars}`
+      + (attached ? `   |   Связанные файлы: ${attached}` : "")
       + (state.dirty ? "   |   Есть несохранённые изменения" : "");
   });
 }

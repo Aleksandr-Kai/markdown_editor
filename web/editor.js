@@ -24,8 +24,9 @@ import {
 import { undo, redo } from "@milkdown/kit/prose/history";
 import { keymap } from "@milkdown/kit/prose/keymap";
 import { splitImages, imageIcon, replaceButton, hideHint } from "./preview.js";
-import { takeWidths, putWidths, applyWidths } from "./tablewidth.js";
+import { takeWidths, widthEntries, matchWidths, applyWidths } from "./tablewidth.js";
 import { sourceEditor } from "./sourcebox.js";
+import { startDrag } from "./imagedrag.js";
 import { notesPlugin, highlight, comment, loadNotes, serializeNotes } from "./notes.js";
 
 let editor = null;
@@ -48,7 +49,9 @@ export function send(message) {
 }
 
 const view = () => editor.ctx.get(editorViewCtx);
-const isDirty = () => markdown() !== saved || serializeNotes() !== savedNotes;
+/** Содержимое файла заметок: маркер, комментарии и ширины колонок. */
+const notesText = () => serializeNotes(widthEntries(view().state.doc));
+const isDirty = () => markdown() !== saved || notesText() !== savedNotes;
 const parse = (text) => editor.ctx.get(remarkCtx).parse(text);
 const sourceBox = () => document.getElementById("source");
 
@@ -61,7 +64,7 @@ let sourceHistory = null;
 function markdown() {
   if (raw && view().state.doc.eq(raw.doc)) return raw.text;
   raw = null;
-  return putWidths(editor.action(getMarkdown()), view().state.doc, parse);
+  return editor.action(getMarkdown());
 }
 
 /** Переносит набранную разметку в документ. */
@@ -70,10 +73,13 @@ function applyRaw() {
   if (!rawTimer || !raw) return;
   rawTimer = 0;
   const source = takeWidths(raw.text, parse);
+  const kept = widthEntries(view().state.doc);
   editor.action(replaceAll(source.text, true));
   const v = view();
-  v.dispatch(applyWidths(v.state, source.widths)
-    .setSelection(TextSelection.atStart(v.state.doc)));
+  const widths = matchWidths(v.state.doc, kept);
+  source.widths.forEach((w, i) => { if (w) widths[i] = w; });
+  const tr = applyWidths(v.state, widths);
+  v.dispatch(tr.setSelection(TextSelection.atStart(tr.doc)));
   raw.doc = view().state.doc;
   reportSoon();
 }
@@ -105,6 +111,18 @@ function linkAt(state) {
   return node && type.isInSet(node.marks);
 }
 
+/** Сколько разных локальных картинок в документе. */
+function localImages(doc) {
+  const found = new Set();
+  const add = (src) => { if (src && !/^(https?|data|mailto):/i.test(src)) found.add(src); };
+  doc.descendants((node) => {
+    if (node.type.name === "image") add(node.attrs.src);
+    else if (node.type.name === "html")
+      splitImages(node.attrs.value).forEach((part) => add(part.src));
+  });
+  return found.size;
+}
+
 function currentState() {
   const state = view().state;
   const { $from } = state.selection;
@@ -131,6 +149,8 @@ function currentState() {
     // Кнопки оформления работают с документом, а не с разметкой.
     tools: mode !== "source" && document.activeElement !== sourceBox(),
     dirty: isDirty(),
+    images: localImages(state.doc),
+    notes: notesText() !== "",
   };
 }
 
@@ -405,7 +425,7 @@ export function resolve(src) {
 /** Положение картинки, которую меняют: функция, пока идёт выбор файла. */
 let replacing = null;
 
-const imageView = $view(imageSchema.node, () => (node, _view, getPos) => {
+const imageView = $view(imageSchema.node, () => (node, editorView, getPos) => {
   const dom = document.createElement("span");
   dom.className = "img-wrap";
   const img = document.createElement("img");
@@ -418,9 +438,14 @@ const imageView = $view(imageSchema.node, () => (node, _view, getPos) => {
     send({ type: "replace-image" });
   });
   dom.append(img, button);
+  img.draggable = false;
+  img.addEventListener("mousedown", (event) => startDrag(editorView, getPos, event));
+  dom.addEventListener("dragstart", (event) => event.preventDefault());
   return {
     dom,
-    stopEvent: (event) => !!event.target.closest?.(".img-replace"),
+    // Мышь над картинкой ProseMirror не обрабатывает: иначе начал бы своё перетаскивание.
+    stopEvent: (event) => !!event.target.closest?.(".img-replace")
+      || event.type === "mousedown" || event.type === "dragstart",
     ignoreMutation: () => true,
   };
 });
@@ -466,7 +491,7 @@ export async function start(root) {
     .create();
 
   window.md = {
-    load(text, baseUrl = "", notesText = "") {
+    load(text, baseUrl = "", notesFile = "") {
       base = baseUrl;
       hideHint();
       clearTimeout(rawTimer);
@@ -475,10 +500,11 @@ export async function start(root) {
       sourceHistory?.reset();
       const source = takeWidths(text, parse);
       editor.action(replaceAll(source.text, true));
-      view().dispatch(applyWidths(view().state, source.widths));
-      loadNotes(view(), notesText, reportSoon);
+      const widths = matchWidths(view().state.doc, loadNotes(view(), notesFile, reportSoon));
+      source.widths.forEach((w, i) => { if (w) widths[i] = w; });
+      view().dispatch(applyWidths(view().state, widths));
       saved = markdown();
-      savedNotes = serializeNotes();
+      savedNotes = notesText();
       const v = view();
       v.dispatch(v.state.tr.setSelection(TextSelection.atStart(v.state.doc)));
       window.scrollTo(0, 0);
@@ -487,11 +513,11 @@ export async function start(root) {
     },
     /** Для сохранения и проверки перед закрытием. */
     get: () => JSON.stringify(
-      { markdown: markdown(), notes: serializeNotes(), dirty: isDirty() }),
-    markSaved(text, baseUrl, notesText) {
+      { markdown: markdown(), notes: notesText(), dirty: isDirty() }),
+    markSaved(text, baseUrl, notesFile) {
       // text — то, что реально записано: пока писали файл, правки могли продолжиться.
       saved = text;
-      savedNotes = notesText ?? serializeNotes();
+      savedNotes = notesFile ?? notesText();
       if (baseUrl !== undefined && baseUrl !== base) {
         base = baseUrl;
         view().dom.querySelectorAll("img[data-src]").forEach((img) => {

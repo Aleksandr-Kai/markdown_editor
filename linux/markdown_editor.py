@@ -563,7 +563,7 @@ class Window(Gtk.ApplicationWindow):
         columns = Gtk.Box(spacing=24, margin_start=20, margin_end=20, margin_bottom=20)
         label = Gtk.Label(xalign=0, hexpand=True, wrap=True,
                           label="Менять ширину колонок мышью\n"
-                                "<small>Добавляет в файл комментарий с ширинами</small>",
+                                "<small>Ширины хранятся в файле заметок, не в .md</small>",
                           use_markup=True)
         columns.append(label)
         columns.append(switch)
@@ -653,6 +653,11 @@ class Window(Gtk.ApplicationWindow):
             parts.append(f"Ctrl+щелчок откроет {state['link']}")
         if self.doc.path:
             parts.append(str(self.doc.path))
+        attached = [f"картинки — {state['images']}"] if state["images"] else []
+        attached += ["заметки"] if state["notes"] else []
+        if attached:  # перед путём: длинный путь обрезается с конца
+            title = "Внутри .mdz" if common.is_mdz(self.doc.path) else "Связанные файлы"
+            parts.insert(2, f"{title}: {', '.join(attached)}")
         self.status.set_text("   |   ".join(parts))
 
     def on_block(self, *_):
@@ -785,10 +790,10 @@ class Window(Gtk.ApplicationWindow):
             if folder:
                 buttons.append("Отдельная папка")
                 details.append(f"Рядом лежат посторонние файлы. Можно создать папку «{name}»: "
-                               "документ переедет в неё, картинки скопируются.")
+                               "документ переедет в неё вместе со связанными файлами.")
             if mdz:
                 buttons.append("Сохранить в .mdz")
-                details.append("Формат .mdz хранит документ и картинки в одном файле.")
+                details.append("Формат .mdz хранит всё это в одном файле.")
 
             def answered(choice):
                 if choice == 0:
@@ -802,7 +807,9 @@ class Window(Gtk.ApplicationWindow):
                     self.doc.mdz_declined |= mdz
                     self.prepare(markdown, path, then)
 
-            self.ask("Где хранить документ с картинками?", "\n\n".join(details),
+            details.insert(0, "Кроме текста сохраняются: "
+                              f"{self.doc.attached(markdown, path)}.")
+            self.ask("У документа есть связанные файлы", "\n\n".join(details),
                      buttons, len(buttons) - 1, answered)
 
         self.get_document(got)

@@ -161,6 +161,19 @@ class MdzTest(unittest.TestCase):
         self.assertTrue((self.dir / "s/a/a.md.notes.json").exists())
         self.assertFalse((self.dir / "s/a.md.notes.json").exists())
 
+    def test_notes_are_announced_until_declined(self):
+        doc, text = Document.open(self.put("s/a.md", "x\n"))
+        self.put("s/other.txt", "o")
+        self.assertFalse(doc.offers_mdz(text, doc.path) or doc.offers_folder(text, doc.path))
+        doc.notes = self.NOTES
+        self.assertTrue(doc.offers_mdz(text, doc.path) and doc.offers_folder(text, doc.path))
+        self.assertIn("a.md.notes.json", doc.attached(text, doc.path))
+        doc.mdz_declined = True  # «Оставить как есть»
+        doc.save(text)
+        self.assertFalse(doc.offers_mdz(text, doc.path))
+        # при следующем открытии файл заметок уже есть, о нём напоминают снова
+        self.assertTrue(Document.open(doc.path)[0].offers_mdz(text, doc.path))
+
     def test_back_to_md_does_not_overwrite(self):
         path = self.archive(**{"index.md": "![a](a.png)\n", "a.png": "A"})
         doc, text = Document.open(path)

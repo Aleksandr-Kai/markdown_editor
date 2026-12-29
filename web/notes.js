@@ -261,18 +261,20 @@ export function comment(view) {
 // ---------------------------------------------------------------- файл
 
 /** Текст для файла заметок; "" — заметок нет. */
-export function serializeNotes() {
-  if (!items.length) return "";
+export function serializeNotes(tables = []) {
+  if (!items.length && !tables.length) return "";
   const clean = items.map(({ from, to, ...rest }) => rest);
-  return JSON.stringify({ version: 1, items: clean }, null, 2) + "\n";
+  return JSON.stringify(
+    { version: 1, items: clean, ...(tables.length && { tables }) }, null, 2) + "\n";
 }
 
 export function loadNotes(view, text, onChange) {
   changed = onChange;
   currentView = view;
   active = null;
-  let list = [];
-  try { list = JSON.parse(text || "{}").items ?? []; } catch { /* оболочка предупредит */ }
+  let data = {};
+  try { data = JSON.parse(text || "{}"); } catch { /* оболочка предупредит */ }
+  const list = data.items ?? [];
   const idx = index(view.state.doc);
   items = list.filter((i) => i && typeof i.quote === "string").map((i, n) => {
     const item = {
@@ -286,4 +288,5 @@ export function loadNotes(view, text, onChange) {
   margin?.replaceChildren();
   redraw();
   render();
+  return data.tables;
 }

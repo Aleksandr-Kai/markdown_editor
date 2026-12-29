@@ -213,13 +213,14 @@ class Api:
             folder = False
         if folder:
             folder = self._confirm(
+                f"Кроме текста сохраняются: {self._doc.attached(text, path)}.\n"
                 f"Рядом с документом лежат посторонние файлы. Создать папку "
-                f"«{Path(path).stem}»? Документ переедет в неё, картинки скопируются.\n"
+                f"«{Path(path).stem}»? Документ переедет в неё вместе со связанными файлами.\n"
                 "Отмена — оставить на месте.")
             self._doc.folder_declined = not folder
         if not folder and self._doc.offers_mdz(text, path):
-            if self._confirm("В документе появились картинки. Сохранить в формате .mdz, "
-                             "вместе с ними в одном файле?\nОтмена — оставить .md."):
+            if self._confirm(f"Кроме текста сохраняются: {self._doc.attached(text, path)}. "
+                             "Сохранить всё одним файлом .mdz?\nОтмена — оставить .md."):
                 self._save_as(Path(path).stem + common.MDZ)
                 return
             self._doc.mdz_declined = True

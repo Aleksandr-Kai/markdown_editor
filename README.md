@@ -1,89 +1,93 @@
 # Markdown Editor
 
-Редактор markdown, в котором текст сразу выглядит отформатированным: служебные символы
-скрыты, а заголовки, таблицы, списки и картинки показываются как в готовом документе.
-Файлы остаются обычными `.md`.
+**English** | [Русский](README.ru.md)
 
-![README, открытый в редакторе: маркер и комментарий на полях](docs/screenshot.png)
+A markdown editor where text looks formatted as you write: the service characters are
+hidden, and headings, tables, lists and images appear as in the finished document. Your
+files stay plain `.md`.
 
-Основная версия сделана для Linux (GTK 4, Wayland и X11). Для Windows и macOS есть
-оболочка на pywebview, на этих системах она пока не проверялась.
+![The README open in the editor: highlighter and a comment in the margin](docs/screenshot.png)
 
-## Возможности
+The main version is for Linux (GTK 4, Wayland and X11). There is also a pywebview shell for
+Windows and macOS, which has not been tested on those systems yet.
 
-**Редактирование**
+**The interface is currently in Russian only.**
 
-- Заголовки, жирный, курсив, зачёркнутый, код, ссылки, цитаты, блоки кода.
-- Маркированные и нумерованные списки, задачи с флажками.
-- Разметку можно набирать руками: `# `, `- `, `1. `, `> `, `**текст**` превращаются
-  в форматирование при вводе.
-- Неизменённые абзацы сохраняются так, как были записаны. CRLF, BOM и front matter
-  остаются на месте.
+## Features
 
-**Таблицы**
+**Editing**
 
-- Меню «Таблица»: вставка, строки и столбцы, выравнивание, удаление.
-- Колонки не прыгают во время набора.
-- Растягивание колонок мышью включается в настройках. В markdown ширина не задаётся,
-  поэтому она хранится в файле заметок, а сам `.md` не меняется.
+- Headings, bold, italic, strikethrough, code, links, quotes, code blocks.
+- Bulleted and numbered lists, task lists with checkboxes.
+- You can type markup by hand: `# `, `- `, `1. `, `> `, `**text**` turn into formatting
+  as you type.
+- Unchanged paragraphs are saved as they were written. CRLF, BOM and front matter stay.
 
-**Картинки**
+**Tables**
 
-- Выбор файла через проводник, путь записывается относительно документа.
-- Замена картинки одной кнопкой в её углу.
-- Если картинка лежит выше папки документа, редактор предложит скопировать её в `images/`.
-- У тега `<img>` есть значок: миниатюра при наведении, просмотр по щелчку.
+- The table menu inserts tables, adds and removes rows and columns, sets alignment.
+- Columns do not jump while you type.
+- Resizing columns with the mouse can be turned on in the settings. Markdown has no column
+  widths, so they are kept in the notes file and the `.md` is not changed.
 
-**Маркер и комментарии**
+**Images**
 
-- Подсветка фрагментов четырьмя цветами.
-- Комментарии на полях, как в Word.
-- Сам `.md` не меняется: всё хранится в файле `имя.md.notes.json` рядом с ним. Без этого
-  файла документ открывается как обычный markdown.
+- Pick a file in a dialog; the path is written relative to the document.
+- Replace an image with one button in its corner; drag it to move it.
+- If an image lies above the document folder, the editor offers to copy it to `images/`.
+- An HTML `<img>` tag gets an icon: thumbnail on hover, viewer on click.
 
-**Разметка**
+**Highlighter and comments**
 
-- Кнопка в строке состояния переключает вид по кругу: `text` — документ, `md` — разметка,
-  `text|md` — оба рядом.
-- Разметку можно редактировать, набранное сохраняется без переформатирования.
+- Highlight fragments in four colours.
+- Comments in the margin, like in Word.
+- The `.md` is not changed: everything is stored in `name.md.notes.json` next to it.
+  Without that file the document opens as ordinary markdown.
 
-**Файлы**
+**Source**
 
-- Недавно открытые файлы.
-- Формат `.mdz`: документ и картинки в одном файле.
-- «Запаковать»: документ, связанные локальные файлы и заметки в zip для передачи.
-- Когда у документа появляются связанные файлы (картинки или заметки), редактор при
-  сохранении предупредит о них и предложит `.mdz` или отдельную папку.
+- A button in the status bar cycles the view: `text` — document, `md` — source,
+  `text|md` — both side by side.
+- The source is editable, and what you type is saved without reformatting.
 
-Светлая и тёмная темы: сначала как в системе, переключаются в настройках.
+**Files**
 
-## Установка в Linux
+- Recently opened files.
+- The `.mdz` format: document and images in a single file.
+- Pack: the document, linked local files and notes in a zip to send to someone.
+- When a document gets linked files (images or notes), the editor says so on saving and
+  offers `.mdz` or a separate folder.
 
-Нужны Python 3, GTK 4.12 или новее и WebKitGTK 6.0. В Ubuntu, Mint и Debian:
+Light and dark themes: follows the system at first, can be switched in the settings.
+
+## Installing on Linux
+
+You need Python 3, GTK 4.12 or newer and WebKitGTK 6.0. On Ubuntu, Mint and Debian:
 
 ```bash
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
 ```
 
-Запуск без установки:
+Run without installing:
 
 ```bash
-./run.sh файл.md
+./run.sh file.md
 ```
 
-Ярлык в меню «Офис» и открытие файлов `.md` и `.mdz` двойным щелчком:
+Add a menu entry (under Office) and open `.md` and `.mdz` files with a double click:
 
 ```bash
 ./install.sh
 ```
 
-Заодно появится команда `mdedit файл.md`, которую можно вызывать из любой папки.
+This also adds the `mdedit file.md` command, usable from any folder.
 
-Ярлык и команда ссылаются на папку проекта, поэтому после установки не перемещайте её.
+The menu entry and the command point to the project folder, so do not move it afterwards.
 
-## Запуск в Windows и macOS
+## Running on Windows and macOS
 
-Нужен Python 3.10 или новее. В Windows нужен ещё WebView2, в Windows 10 и 11 он обычно есть.
+You need Python 3.10 or newer. Windows also needs WebView2, usually present on Windows 10
+and 11.
 
 ```bash
 pip install -r desktop/requirements.txt
@@ -93,39 +97,39 @@ pip install -r desktop/requirements.txt
 python desktop/markdown_editor_desktop.py
 ```
 
-`desktop\build.bat` собирает один exe-файл в папку `release`.
+`desktop\build.bat` builds a single exe into the `release` folder.
 
-## Формат .mdz
+## The .mdz format
 
-Обычный zip с расширением `.mdz`: внутри `index.md`, картинки и, если есть, заметки
-`index.md.notes.json`. Переименуйте в `.zip`, чтобы открыть без редактора.
+An ordinary zip with the `.mdz` extension, containing `index.md`, the images and, if any,
+the notes file `index.md.notes.json`. Rename it to `.zip` to open it without the editor.
 
-- Пока связанных файлов нет, документ сохраняется в обычный `.md`. Когда появляется новая
-  картинка или есть заметки, редактор предлагает `.mdz`.
-- Картинки, выбранные в открытом `.mdz`, копируются внутрь.
-- «Сохранить как» с расширением `.md` выкладывает содержимое архива в папку.
+- While there are no linked files, the document is saved as plain `.md`. When a new image
+  appears or there are notes, the editor offers `.mdz`.
+- Images picked in an open `.mdz` are copied into it.
+- "Save as" with the `.md` extension writes the archive contents out into a folder.
 
-## Клавиши
+## Keys
 
-| Клавиши | Действие |
+| Keys | Action |
 |---|---|
-| Ctrl+N, Ctrl+O | новый файл, открыть |
-| Ctrl+S, Ctrl+Shift+S | сохранить, сохранить как |
-| Ctrl+Z, Ctrl+Shift+Z | отменить, повторить |
-| Ctrl+1…6, Ctrl+0 | заголовок, обычный текст |
-| Ctrl+B, Ctrl+I, Ctrl+E | жирный, курсив, код |
-| Ctrl+K | ссылка |
-| Ctrl+Shift+M, Ctrl+Alt+M | маркер, комментарий |
-| Ctrl+/, Ctrl+\ | разметка вместо документа, разметка рядом |
-| Ctrl+щелчок | открыть ссылку |
-| F1 | справка со всеми сочетаниями |
+| Ctrl+N, Ctrl+O | new file, open |
+| Ctrl+S, Ctrl+Shift+S | save, save as |
+| Ctrl+Z, Ctrl+Shift+Z | undo, redo |
+| Ctrl+1…6, Ctrl+0 | heading, normal text |
+| Ctrl+B, Ctrl+I, Ctrl+E | bold, italic, code |
+| Ctrl+K | link |
+| Ctrl+Shift+M, Ctrl+Alt+M | highlighter, comment |
+| Ctrl+/, Ctrl+\ | source instead of the document, source side by side |
+| Ctrl+click | open a link |
+| F1 | help with all shortcuts |
 
-## Разработка
+## Development
 
-Ядро редактора лежит в `web/` и построено на [Milkdown](https://milkdown.dev). Оболочки —
-в `linux/` и `desktop/`, работа с файлами — в `common.py` и `pack.py`.
+The editor core is in `web/` and is built on [Milkdown](https://milkdown.dev). The shells
+are in `linux/` and `desktop/`, file handling is in `common.py` and `pack.py`.
 
-Готовая сборка находится в `dist/`, после изменений в `web/` её нужно пересобрать:
+The build is committed in `dist/`; rebuild it after changing `web/`:
 
 ```bash
 npm install && npm run build
@@ -135,6 +139,6 @@ npm install && npm run build
 python3 -m unittest
 ```
 
-## Лицензия
+## License
 
 [MIT](LICENSE)

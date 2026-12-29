@@ -17,7 +17,7 @@ AUTHOR = "Aleksandr-Kai"
 COPYRIGHT = f"© 2026 {AUTHOR}"
 LICENSE = "Лицензия MIT"
 # Адрес репозитория; пока его нет, в окне «О программе» нет и ссылки.
-REPOSITORY = ""
+REPOSITORY = "https://github.com/Aleksandr-Kai/markdown_editor"
 ABOUT = "Редактор markdown, в котором текст сразу виден отформатированным."
 EXTENSIONS = ("md", "mdz", "markdown", "mdown", "mkd", "txt")
 IMAGES = ("png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "avif")

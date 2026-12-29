@@ -97,10 +97,10 @@
 
 ### Пакет deb (Ubuntu 24.04, Mint 22, Debian 13 и новее)
 
-Скачайте `markdown-editor_0.1.0_all.deb` со [страницы релиза](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest):
+Скачайте `markdown-editor_0.2.0_all.deb` со [страницы релиза](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest):
 
 ```bash
-sudo apt install ./markdown-editor_0.1.0_all.deb
+sudo apt install ./markdown-editor_0.2.0_all.deb
 ```
 
 Появятся пункт в меню и команда `mdedit`. Нужные GTK и Python поставит `apt`.

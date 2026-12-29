@@ -100,10 +100,10 @@ Light and dark themes: follows the system at first, can be switched in the setti
 
 ### deb package (Ubuntu 24.04, Mint 22, Debian 13 and newer)
 
-Download `markdown-editor_0.1.0_all.deb` from the [release page](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest):
+Download `markdown-editor_0.2.0_all.deb` from the [release page](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest):
 
 ```bash
-sudo apt install ./markdown-editor_0.1.0_all.deb
+sudo apt install ./markdown-editor_0.2.0_all.deb
 ```
 
 This adds a menu entry and the `mdedit` command. `apt` installs GTK and Python as needed.

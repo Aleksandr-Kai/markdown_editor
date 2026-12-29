@@ -18,7 +18,7 @@ import pack
 from i18n import tr
 
 INDEX = Path(__file__).resolve().parent / "dist" / "index.html"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 AUTHOR = "Aleksandr-Kai"
 COPYRIGHT = f"© 2026 {AUTHOR}"
 LICENSE = "Лицензия MIT"

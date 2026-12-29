@@ -62,6 +62,28 @@ Light and dark themes: follows the system at first, can be switched in the setti
 
 ## Installing on Linux
 
+### deb package (Ubuntu 24.04, Mint 22, Debian 13 and newer)
+
+Download `markdown-editor_0.1.0_all.deb` from the [release page](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest):
+
+```bash
+sudo apt install ./markdown-editor_0.1.0_all.deb
+```
+
+This adds a menu entry and the `mdedit` command. `apt` installs GTK and Python as needed.
+
+### Single pyz file
+
+`MarkdownEditor.pyz` runs without installing, but GTK and WebKitGTK must be present
+(see "From source"):
+
+```bash
+python3 MarkdownEditor.pyz file.md
+```
+
+On first run it unpacks itself into `~/.cache/markdown-editor`. On Windows and macOS it needs
+`pip install pywebview`; it has not been tested there.
+
 ### Flatpak package
 
 Download `MarkdownEditor.flatpak` from the [release page](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest) and install it:
@@ -172,6 +194,12 @@ flatpak install --system flathub org.flatpak.Builder org.gnome.Platform//50 org.
 ```
 
 The script installs the app and puts `MarkdownEditor.flatpak` into `release`.
+
+`.deb` and `.pyz` are built into `release` without any downloads:
+
+```bash
+./packaging/build.py
+```
 
 `desktop\build.bat` builds a single exe into `release` on Windows. GitHub Actions
 (`Windows exe`) builds the same exe, started by hand or by a `v*` tag.

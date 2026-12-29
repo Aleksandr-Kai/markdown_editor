@@ -44,4 +44,17 @@ for type in text/markdown text/x-markdown application/x-mdz; do
     xdg-mime default local.MarkdownEditor.desktop "$type"
 done
 
+# Команда для терминала: mdedit файл.md. Чужой файл с тем же именем не трогаем.
+bin="$HOME/.local/bin"
+mkdir -p "$bin"
+if [[ ! -e "$bin/mdedit" || -L "$bin/mdedit" ]]; then
+    ln -sfn "$dir/run.sh" "$bin/mdedit"
+    case ":$PATH:" in
+        *":$bin:"*) echo "Команда: mdedit файл.md" ;;
+        *) echo "Команда mdedit лежит в $bin — добавьте эту папку в PATH." ;;
+    esac
+else
+    echo "Команда mdedit не создана: $bin/mdedit уже занят другим файлом." >&2
+fi
+
 echo "Готово: ярлык добавлен в меню, файлы .md и .mdz открываются в Markdown Editor."

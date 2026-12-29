@@ -15,13 +15,13 @@ import common  # noqa: E402
 PACKAGE = "markdown-editor"
 APP_ID = "local.MarkdownEditor"
 MAINTAINER = "Aleksandr-Kai <65232655+Aleksandr-Kai@users.noreply.github.com>"
-DEPENDS = ("python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.12), "
+DEPENDS = ("python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0 (>= 4.14), "
            "gir1.2-webkit-6.0")
 
 
 def copy_app(target, *shells):
     target.mkdir(parents=True, exist_ok=True)
-    for name in ("common.py", "pack.py"):
+    for name in ("common.py", "i18n.py", "pack.py"):
         shutil.copyfile(ROOT / name, target / name)
     for name in ("dist", *shells):
         shutil.copytree(ROOT / name, target / name,
@@ -54,7 +54,8 @@ def build_deb():
         write(share / "applications" / f"{APP_ID}.desktop", f"""[Desktop Entry]
 Type=Application
 Name=Markdown Editor
-Comment=Редактор markdown с форматированием на лету
+Comment=Markdown editor with live formatting
+Comment[ru]=Редактор markdown с форматированием на лету
 Exec=mdedit %F
 Icon={APP_ID}
 Terminal=false
@@ -82,7 +83,7 @@ Priority: optional
 Homepage: {common.REPOSITORY}
 Description: WYSIWYG markdown editor
  Markdown is edited as formatted text, the markup stays hidden.
- The interface is in Russian.
+ The interface is in English and Russian.
 """)
         # Права не должны зависеть от umask того, кто собирает.
         for path in [root, *root.rglob("*")]:

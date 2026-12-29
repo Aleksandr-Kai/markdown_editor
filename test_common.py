@@ -1,8 +1,12 @@
+import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
 
+import common
+import i18n
 from common import (Document, Preferences, Recent, classify_link, relative_src,
                     theme_variants)
 
@@ -74,6 +78,25 @@ class DocumentTest(unittest.TestCase):
         self.assertEqual(theme_variants("Mint-Y-Grey", True)[0], "Mint-Y-Dark-Grey")
         self.assertEqual(theme_variants("Yaru-dark", True), ["Yaru-dark"])
 
+    def test_pasted_image(self):
+        doc, _ = Document.open(self.dir / "a.md")
+        first, second = doc.save_image(b"1", "png"), doc.save_image(b"2", "PNG")
+        self.assertNotEqual(first, second)
+        self.assertEqual((self.dir / first).read_bytes(), b"1")
+        self.assertEqual((self.dir / second).read_bytes(), b"2")
+        with self.assertRaises(OSError):
+            doc.save_image(b"x", "exe")
+
+    def test_embed_images(self):
+        (self.dir / "a b.png").write_bytes(b"png")
+        (self.dir / "secret.txt").write_text("no")
+        doc = self.dir / "a.md"
+        html = common.embed_images('<img alt="x" src="a%20b.png"><img src="secret.txt">'
+                                   '<img src="https://a.b/c.png">', doc)
+        self.assertIn('src="data:image/png;base64,cG5n"', html)
+        self.assertIn('src="secret.txt"', html)
+        self.assertIn('src="https://a.b/c.png"', html)
+
     def test_links(self):
         self.assertEqual(classify_link("https://a.b")[0], "web")
         self.assertEqual(classify_link("b%20c.md", "/d/a.md"), ("file", str(Path("/d/b c.md"))))
@@ -89,8 +112,39 @@ class PreferencesKeepTest(unittest.TestCase):
             self.assertFalse(preferences.resize_columns)
             preferences.resize_columns = True
             preferences.theme = "dark"
+            preferences.line_numbers = True
+            preferences.font_size = 100
+            self.assertEqual(preferences.options(),
+                             {"resizeColumns": True, "lineNumbers": True, "fontSize": 28,
+                              "reopenLast": False, "strict": False, "language": "ru", "languageChoice": "system"})
             self.assertTrue(preferences.resize_columns)
             self.assertEqual(preferences.theme, "dark")
+
+
+class Language(unittest.TestCase):
+    def test_translation(self):
+        try:
+            i18n.use("en")
+            self.assertEqual(i18n.tr("Версия {}", "1.0"), "Version 1.0")
+            self.assertEqual(common.help_sections()[0][0], "File")
+        finally:
+            i18n.use("ru")
+
+    def test_every_string_translated(self):
+        words = json.loads(Path("web/en.json").read_text(encoding="utf-8"))
+        rows = [text for title, items in common.HELP
+                for text in (title, *(part for item in items for part in item))]
+        for text in rows:
+            if re.search("[а-яё]", text, re.I):
+                self.assertIn(text, words)
+        for source in [*Path("web").glob("*.js"), *Path(".").glob("*.py"),
+                       *Path("linux").glob("*.py"), *Path("desktop").glob("*.py")]:
+            if source.name.startswith("test_"):
+                continue
+            for text in re.findall(r'\b(?:tr|t)\("((?:[^"\\]|\\.)*)"',
+                                   source.read_text(encoding="utf-8")):
+                if re.search("[а-яё]", text, re.I):
+                    self.assertIn(json.loads(f'"{text}"'), words, source.name)
 
 
 if __name__ == "__main__":

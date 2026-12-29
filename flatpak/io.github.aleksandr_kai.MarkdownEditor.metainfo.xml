@@ -8,7 +8,7 @@
   <project_license>MIT</project_license>
   <developer id="io.github.aleksandr_kai"><name>Aleksandr-Kai</name></developer>
   <description>
-    <p>Edit markdown as formatted text: the markup stays hidden. The interface is in Russian.</p>
+    <p>Edit markdown as formatted text: the markup stays hidden. The interface is in English and Russian.</p>
     <p xml:lang="ru">Текст сразу виден отформатированным, служебная разметка скрыта.</p>
   </description>
   <launchable type="desktop-id">io.github.aleksandr_kai.MarkdownEditor.desktop</launchable>

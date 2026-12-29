@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Markdown Editor для Windows и macOS: то же веб-ядро в окне pywebview."""
+import base64
 import json
 import sys
 import threading
@@ -11,10 +12,17 @@ import webview
 # В собранном exe общий модуль и dist лежат внутри пакета PyInstaller.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import common  # noqa: E402
+import i18n  # noqa: E402
 import pack  # noqa: E402
+from i18n import tr  # noqa: E402
 
-FILE_TYPES = ("Markdown (*.md;*.mdz;*.markdown;*.mdown;*.mkd;*.txt)", "Все файлы (*.*)")
-IMAGE_TYPES = ("Картинки (" + ";".join(f"*.{e}" for e in common.IMAGES) + ")",)
+
+def file_types():
+    return ("Markdown (*.md;*.mdz;*.markdown;*.mdown;*.mkd;*.txt)", tr("Все файлы (*.*)"))
+
+
+def image_types():
+    return (tr("Картинки (") + ";".join(f"*.{e}" for e in common.IMAGES) + ")",)
 
 
 class Api:
@@ -37,8 +45,8 @@ class Api:
                 self._title()
         elif kind == "ready":
             self._window.evaluate_js(f"md.setTheme({json.dumps(self._preferences.theme)})")
-            self._window.evaluate_js("md.setOptions(%s)" % json.dumps(
-                {"resizeColumns": self._preferences.resize_columns}))
+            self._window.evaluate_js(
+                f"md.setOptions({json.dumps(self._preferences.options())})")
             if self._pending:
                 self._load(self._pending)
             self._title()
@@ -50,8 +58,24 @@ class Api:
             self._recent.clear()
         elif kind == "resize-columns":
             self._preferences.resize_columns = message["value"] is True
+        elif kind == "line-numbers":
+            self._preferences.line_numbers = message["value"] is True
+        elif kind == "font-size" and isinstance(message["value"], int):
+            self._preferences.font_size = message["value"]
+        elif kind == "strict":
+            self._preferences.strict = message["value"] is True
+        elif kind == "reopen-last":
+            self._preferences.reopen_last = message["value"] is True
+        elif kind == "language":
+            self._preferences.language = message["value"]
         elif kind == "theme" and message["value"] in ("light", "dark"):
             self._preferences.theme = message["value"]
+        elif kind == "paste-image":
+            if self._lock.acquire(blocking=False):
+                try:
+                    self._paste_image(base64.b64decode(message["data"]), message["kind"])
+                finally:
+                    self._lock.release()
         elif kind == "image-added":
             self._check_image(message["src"])
         elif kind in ("pick-image", "replace-image"):
@@ -68,6 +92,7 @@ class Api:
                     {"new": self._new, "open": self._open, "save": self._save,
                      "recent": self._show_recent, "about": self._about,
                      "pack": self._pack, "help": self._help,
+                     "export-html": self._export_html, "print": self._print,
                      "save-as": self._save_as}[message["action"]]()
                 finally:
                     self._lock.release()
@@ -89,7 +114,7 @@ class Api:
 
     def _can_discard(self):
         return not self._dirty or self._confirm(
-            f"Изменения в «{self._doc.name}» не сохранены. Отбросить их?")
+            tr("Изменения в «{}» не сохранены. Отбросить их?", self._doc.name))
 
     def _show(self, doc, text):
         self._doc, self._dirty = doc, False
@@ -98,14 +123,13 @@ class Api:
             f"{json.dumps(doc.notes)})")
         self._title()
         if doc.notes_broken:
-            self._confirm(f"Заметки не загружены: {common.notes_path(doc.file)} — "
-                          "не файл заметок редактора, он останется как есть.")
+            self._confirm(tr("Заметки не загружены: {} — не файл заметок редактора, он останется как есть.", common.notes_path(doc.file)))
 
     def _load(self, path):
         try:
             doc, text = common.Document.open(path)
         except (OSError, UnicodeDecodeError) as e:
-            self._confirm(f"Не удалось открыть файл {path}\n{e}")
+            self._confirm(tr("Не удалось открыть файл {}\n{}", path, e))
             return
         self._recent.add(doc.path)
         self._show(doc, text)
@@ -114,10 +138,10 @@ class Api:
         if self._can_discard():
             self._show(common.Document(), "")
 
-    def _dialog(self, kind, file_types=FILE_TYPES, **options):
+    def _dialog(self, kind, types=None, **options):
         folder = str(self._doc.path.parent) if self._doc.path else ""
         chosen = self._window.create_file_dialog(
-            kind, directory=folder, file_types=file_types, **options)
+            kind, directory=folder, file_types=types or file_types(), **options)
         if not chosen:
             return None
         return chosen if isinstance(chosen, str) else chosen[0]
@@ -126,13 +150,12 @@ class Api:
         doc = self._doc
         image = doc.outside_image(src)
         if not image or not self._confirm(
-                f"{common.OUTSIDE_WARNING}\n\nСкопировать её в папку images рядом "
-                f"с документом?\n{image}\n\nОтмена — оставить как есть."):
+                tr("{}\n\nСкопировать её в папку images рядом с документом?\n{}\n\nОтмена — оставить как есть.", tr(common.OUTSIDE_WARNING), image)):
             return
         try:
             copy = doc.copy_image(image)
         except OSError as e:
-            self._confirm(f"Не удалось скопировать картинку, ссылка осталась прежней.\n{e}")
+            self._confirm(tr("Не удалось скопировать картинку, ссылка осталась прежней.\n{}", e))
             return
         self._window.evaluate_js(
             f"md.run('retargetImage', {json.dumps({'from': src, 'to': copy})})")
@@ -140,48 +163,89 @@ class Api:
     def _pick_image(self, receiver):
         # Без файла документа путь не от чего считать: сначала сохраняем.
         if not self._doc.path:
-            self._save_as("Без имени.mdz")
+            self._save_as(tr("Без имени.mdz"))
         if self._doc.path:
             if path := self._dialog(webview.FileDialog.OPEN, IMAGE_TYPES):
                 try:
                     src = self._doc.image_src(path)  # в .mdz файл копируется внутрь
                 except OSError as e:
-                    self._confirm(f"Не удалось добавить картинку\n{e}")
+                    self._confirm(tr("Не удалось добавить картинку\n{}", e))
                     return
                 self._window.evaluate_js(f"{receiver}({json.dumps(src)})")
 
+    def _paste_image(self, data, kind):
+        # Без файла документа картинку некуда положить: сначала сохраняем.
+        if not self._doc.path:
+            self._save_as(tr("Без имени.mdz"))
+        if not self._doc.path:
+            return
+        try:
+            src = self._doc.save_image(data, kind)
+        except OSError as e:
+            self._confirm(tr("Не удалось вставить картинку\n{}", e))
+            return
+        self._window.evaluate_js(f"md.run('image', {json.dumps({'src': src, 'alt': ''})})")
+
     def _about(self):
-        lines = [f"Версия {common.VERSION}", common.ABOUT,
-                 f"Автор: {common.AUTHOR}", common.LICENSE]
+        lines = [tr("Версия {}", common.VERSION), tr(common.ABOUT),
+                 tr("Автор: {}", common.AUTHOR), tr(common.LICENSE)]
         self._window.evaluate_js(
             f"showAbout({json.dumps(lines)}, {json.dumps(common.REPOSITORY)})")
 
     def _pack(self):
         # Пакуется файл с диска, поэтому несохранённое сначала записывается.
         if self._dirty and self._doc.path and not self._confirm(
-                f"Сохранить изменения в «{self._doc.name}»? "
-                "В архив попадает сохранённый файл."):
+                tr("Сохранить изменения в «{}»? В архив попадает сохранённый файл.", self._doc.name)):
             return
         if self._dirty or not self._doc.path:
             self._save()
         if self._dirty or not self._doc.path:
             return
         if common.is_mdz(self._doc.path):
-            self._confirm("Упаковывать не нужно: файл .mdz уже содержит все вложения.")
+            self._confirm(tr("Упаковывать не нужно: файл .mdz уже содержит все вложения."))
             return
         try:
             bundle = pack.Pack(self._doc.path)
             if not self._confirm(bundle.summary()):
                 return
-            if path := self._dialog(webview.FileDialog.SAVE, ("Архив zip (*.zip)",),
+            if path := self._dialog(webview.FileDialog.SAVE, (tr("Архив zip (*.zip)"),),
                                     save_filename=self._doc.path.stem + ".zip"):
                 bundle.write(path)
-                self._confirm(f"Архив создан:\n{path}")
+                self._confirm(tr("Архив создан:\n{}", path))
         except (OSError, UnicodeDecodeError) as e:
-            self._confirm(f"Не удалось запаковать\n{e}")
+            self._confirm(tr("Не удалось запаковать\n{}", e))
+
+    def _page(self, title):
+        """Документ отдельной HTML-страницей с картинками внутри."""
+        done, result = threading.Event(), []
+
+        def got(value):
+            result.append(value)
+            done.set()
+
+        self._window.evaluate_js(f"md.exportHtml({json.dumps(title)})", callback=got)
+        if not done.wait(60) or not isinstance(result[0], str):
+            self._confirm(tr("Не удалось подготовить документ."))
+            return None
+        return common.embed_images(result[0], self._doc.file)
+
+    def _export_html(self):
+        title = self._doc.path.stem if self._doc.path else tr("Без имени")
+        html = self._page(title)
+        if html and (path := self._dialog(webview.FileDialog.SAVE, ("HTML (*.html)",),
+                                          save_filename=title + ".html")):
+            try:
+                common.replace_file(html.encode(), path)
+            except OSError as e:
+                self._confirm(tr("Не удалось сохранить файл\n{}", e))
+
+    def _print(self):
+        # PDF получается из того же окна печати.
+        if html := self._page(self._doc.path.stem if self._doc.path else tr("Без имени")):
+            self._window.evaluate_js(f"md.print({json.dumps(html)})")
 
     def _help(self):
-        self._window.evaluate_js(f"showHelp({json.dumps(common.HELP)})")
+        self._window.evaluate_js(f"showHelp({json.dumps(common.help_sections())})")
 
     def _show_recent(self):
         items = [[p, common.recent_label(p)] for p in self._recent.paths()]
@@ -193,7 +257,7 @@ class Api:
                 self._load(path)
 
     def _save_as(self, name=None):
-        name = name or (self._doc.path.name if self._doc.path else "Без имени.md")
+        name = name or (self._doc.path.name if self._doc.path else tr("Без имени.md"))
         if path := self._dialog(webview.FileDialog.SAVE, save_filename=name):
             self._write(path)
 
@@ -201,7 +265,7 @@ class Api:
         if not self._doc.path:
             self._save_as()
         elif not self._doc.changed_on_disk() or self._confirm(
-                "Файл изменён другой программой. Перезаписать его?"):
+                tr("Файл изменён другой программой. Перезаписать его?")):
             self._write(self._doc.path)
 
     def _write(self, path):
@@ -213,14 +277,10 @@ class Api:
             folder = False
         if folder:
             folder = self._confirm(
-                f"Кроме текста сохраняются: {self._doc.attached(text, path)}.\n"
-                f"Рядом с документом лежат посторонние файлы. Создать папку "
-                f"«{Path(path).stem}»? Документ переедет в неё вместе со связанными файлами.\n"
-                "Отмена — оставить на месте.")
+                tr("Кроме текста сохраняются: {}.\nРядом с документом лежат посторонние файлы. Создать папку «{}»? Документ переедет в неё вместе со связанными файлами.\nОтмена — оставить на месте.", self._doc.attached(text, path), Path(path).stem))
             self._doc.folder_declined = not folder
         if not folder and self._doc.offers_mdz(text, path):
-            if self._confirm(f"Кроме текста сохраняются: {self._doc.attached(text, path)}. "
-                             "Сохранить всё одним файлом .mdz?\nОтмена — оставить .md."):
+            if self._confirm(tr("Кроме текста сохраняются: {}. Сохранить всё одним файлом .mdz?\nОтмена — оставить .md.", self._doc.attached(text, path))):
                 self._save_as(Path(path).stem + common.MDZ)
                 return
             self._doc.mdz_declined = True
@@ -233,7 +293,7 @@ class Api:
             save = self._doc.save_to_folder if folder else self._doc.save
             shown = save(text, path)
         except (OSError, UnicodeDecodeError) as e:
-            self._confirm(f"Не удалось сохранить файл\n{e}")
+            self._confirm(tr("Не удалось сохранить файл\n{}", e))
             return
         self._recent.add(self._doc.path)
         self._dirty = False
@@ -262,8 +322,13 @@ class Api:
 
 def main():
     if not common.INDEX.exists():
-        sys.exit("Не собрано веб-ядро: выполните npm install && npm run build")
-    api = Api(sys.argv[1] if len(sys.argv) > 1 else None)
+        sys.exit(tr("Не собрано веб-ядро: выполните npm install && npm run build"))
+    preferences = common.Preferences()
+    i18n.use(preferences.language)
+    path = sys.argv[1] if len(sys.argv) > 1 else None
+    if path is None and preferences.reopen_last:
+        path = next(iter(common.Recent().paths()), None)
+    api = Api(path)
     api._window = webview.create_window(
         "Markdown Editor", common.INDEX.as_uri(), js_api=api, width=1100, height=760,
         text_select=True)

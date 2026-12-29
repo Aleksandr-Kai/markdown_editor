@@ -1,6 +1,7 @@
 // Маркер и комментарии на полях. Документ они не меняют: это оформление поверх
 // него, а на диске — отдельный файл. Фрагмент запоминается цитатой и текстом
 // вокруг, поэтому находится и после правок в другой программе.
+import { t } from "./i18n.js";
 import { Plugin, PluginKey, TextSelection } from "@milkdown/kit/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/kit/prose/view";
 
@@ -144,14 +145,14 @@ function card(item) {
   const node = el("div", { className: "card" });
   node.dataset.id = item.id;
   const quote = el("div", { className: "quote" });
-  const input = el("textarea", { value: item.text ?? "", placeholder: "Комментарий", rows: 1 });
-  const remove = el("button", { textContent: "Удалить" });
+  const input = el("textarea", { value: item.text ?? "", placeholder: t("Комментарий"), rows: 1 });
+  const remove = el("button", { textContent: t("Удалить") });
   input.oninput = () => { item.text = input.value; place(); changed(); };
   input.onfocus = () => select(item.id);
   // Отменить удаление нельзя, поэтому кнопка переспрашивает.
   remove.onclick = () => {
-    if (item.text && remove.textContent === "Удалить") {
-      remove.textContent = "Точно удалить?";
+    if (item.text && remove.textContent === t("Удалить")) {
+      remove.textContent = t("Точно удалить?");
       return;
     }
     items = items.filter((other) => other !== item);
@@ -159,7 +160,7 @@ function card(item) {
     render();
     changed();
   };
-  remove.onblur = () => { remove.textContent = "Удалить"; };
+  remove.onblur = () => { remove.textContent = t("Удалить"); };
   const foot = el("div", { className: "foot" });
   const date = item.created ? new Date(item.created) : null;
   foot.append(el("span", { textContent: date && !isNaN(date) ? date.toLocaleDateString("ru-RU") : "" }), remove);
@@ -196,7 +197,7 @@ function render() {
     nodes.delete(item.id);
     node.classList.toggle("orphan", !found(item));
     node.classList.toggle("active", item.id === active);
-    const quote = found(item) ? item.quote : `Фрагмент не найден: ${item.quote}`;
+    const quote = found(item) ? item.quote : t("Фрагмент не найден: {}", item.quote);
     node.querySelector(".quote").textContent = quote;
   }
   for (const node of nodes.values()) node.remove();

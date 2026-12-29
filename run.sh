@@ -8,10 +8,10 @@ import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("WebKit", "6.0")
 from gi.repository import Gtk, WebKit
-raise SystemExit(Gtk.check_version(4, 12, 0) is not None)
+raise SystemExit(Gtk.check_version(4, 14, 0) is not None)
 PY
 then
-    echo "Нужны Python 3, GTK 4.12 или новее и WebKitGTK 6.0." >&2
+    echo "Нужны Python 3, GTK 4.14 или новее и WebKitGTK 6.0." >&2
     echo "Установите: sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0" >&2
     exit 1
 fi

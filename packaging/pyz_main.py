@@ -46,7 +46,7 @@ def main():
             gi.require_version("Gtk", "4.0")
             gi.require_version("WebKit", "6.0")
         except (ImportError, ValueError):
-            sys.exit("Нужны GTK 4.12 или новее и WebKitGTK 6.0:\n"
+            sys.exit("Нужны GTK 4.14 или новее и WebKitGTK 6.0:\n"
                      "sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0")
         script = "linux/markdown_editor.py"
     else:

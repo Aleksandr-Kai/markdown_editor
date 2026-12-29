@@ -1,10 +1,16 @@
 {
   "name": "markdown-editor",
   "scripts": {
-    "build": "esbuild web/main.js --bundle --minify --outfile=dist/bundle.js && cp web/index.html dist/"
+    "build": "esbuild web/main.js --bundle --minify --loader:.woff2=file --loader:.woff=empty --loader:.ttf=empty --outfile=dist/bundle.js && cp web/index.html web/icons.json web/en.json dist/ && cp node_modules/mermaid/dist/mermaid.min.js dist/mermaid.js"
   },
   "dependencies": {
-    "@milkdown/kit": "^7.28.1"
+    "@milkdown/kit": "^7.28.1",
+    "highlight.js": "^11.13.0",
+    "katex": "^0.19.4",
+    "lowlight": "^3.3.0",
+    "mdast-util-math": "^3.0.0",
+    "mermaid": "^13.0.0",
+    "micromark-extension-math": "^3.1.0"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

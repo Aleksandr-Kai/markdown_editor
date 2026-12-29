@@ -8,9 +8,28 @@
 </head>
 <body>
   <div id="toolbar" hidden></div>
+  <div id="find" hidden>
+    <div>
+      <input data-find="query" placeholder="Найти" aria-label="Найти" spellcheck="false">
+      <span data-find="count"></span>
+      <button data-find="prev" title="Предыдущее (Shift+Enter)">↑</button>
+      <button data-find="next" title="Следующее (Enter)">↓</button>
+      <label><input type="checkbox" data-find="case"> с учётом регистра</label>
+      <button data-find="close" title="Закрыть (Esc)">×</button>
+    </div>
+    <div data-find="replace-row">
+      <input data-find="replacement" placeholder="Заменить на" aria-label="Заменить на" spellcheck="false">
+      <button data-find="one">Заменить</button>
+      <button data-find="all">Заменить всё</button>
+    </div>
+  </div>
   <div id="work">
+    <nav id="outline" aria-label="Оглавление" hidden></nav>
     <main id="editor"></main>
-    <textarea id="source" spellcheck="false" aria-label="Разметка" hidden></textarea>
+    <div id="sourcepane" hidden>
+      <div id="gutter" aria-hidden="true" hidden></div>
+      <textarea id="source" spellcheck="false" aria-label="Разметка"></textarea>
+    </div>
   </div>
   <div id="status" hidden></div>
   <script src="bundle.js"></script>

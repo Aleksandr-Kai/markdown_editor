@@ -1,13 +1,16 @@
 // Общее ядро редактора: WYSIWYG поверх Milkdown (ProseMirror + remark).
 // Оболочки (GTK, pywebview) общаются с ним через window.md.
+import { t } from "./i18n.js";
 import {
   Editor, rootCtx, editorViewCtx, preserveSourceCtx, remarkStringifyOptionsCtx, remarkCtx,
+  inputRulesCtx,
 } from "@milkdown/kit/core";
 import {
   commonmark, imageSchema, linkSchema, htmlSchema,
 } from "@milkdown/kit/preset/commonmark";
 import { gfm, taskCheckboxPlugin, insertTableCommand,
-  addRowBeforeCommand, addRowAfterCommand, columnResizingPlugin } from "@milkdown/kit/preset/gfm";
+  addRowBeforeCommand, addRowAfterCommand, columnResizingPlugin,
+  remarkGFMPlugin } from "@milkdown/kit/preset/gfm";
 import { history } from "@milkdown/kit/plugin/history";
 import { clipboard } from "@milkdown/kit/plugin/clipboard";
 import { trailing } from "@milkdown/kit/plugin/trailing";
@@ -26,16 +29,34 @@ import { keymap } from "@milkdown/kit/prose/keymap";
 import { splitImages, imageIcon, replaceButton, hideHint } from "./preview.js";
 import { takeWidths, widthEntries, matchWidths, applyWidths } from "./tablewidth.js";
 import { sourceEditor } from "./sourcebox.js";
+import { sourceLayer } from "./gutter.js";
+import { language, setLanguage } from "./i18n.js";
+import { strict, setStrict, strictRemark, strictGuard, guardInputRules } from "./strict.js";
+import { cursorSync, syncPlugin } from "./sync.js";
 import { startDrag } from "./imagedrag.js";
+import { diagrams } from "./diagram.js";
+import { highlighting } from "./highlight.js";
+import { exportPage } from "./export.js";
+import { alertPlugin, setAlert } from "./alerts.js";
+import { formulas, insertFormula } from "./math.js";
+import { formulaStringify } from "./mathsyntax.js";
+import { keepStringify } from "./keep.js";
+import { finder, findPlugin } from "./find.js";
+import { outline, goToAnchor } from "./outline.js";
 import { notesPlugin, highlight, comment, loadNotes, serializeNotes } from "./notes.js";
 
 let editor = null;
+let search = null;
+let contents = null;
 let base = "";
 let saved = "";
 let savedNotes = "";
+let heldNotes = ""; // в строгом режиме файл заметок не читается и не меняется
 let stateTimer = 0;
 let mode = "rich"; // "rich", "source" (разметка вместо документа) или "split"
-const options = { resizeColumns: false };
+const options = { resizeColumns: false, lineNumbers: false, fontSize: 11 };
+let layer = null;
+let sync = null;
 const listeners = [];
 
 export function send(message) {
@@ -50,7 +71,8 @@ export function send(message) {
 
 const view = () => editor.ctx.get(editorViewCtx);
 /** Содержимое файла заметок: маркер, комментарии и ширины колонок. */
-const notesText = () => serializeNotes(widthEntries(view().state.doc));
+const notesText = () => (strict.on ? heldNotes
+  : serializeNotes(widthEntries(view().state.doc)));
 const isDirty = () => markdown() !== saved || notesText() !== savedNotes;
 const parse = (text) => editor.ctx.get(remarkCtx).parse(text);
 const sourceBox = () => document.getElementById("source");
@@ -67,12 +89,15 @@ function markdown() {
   return editor.action(getMarkdown());
 }
 
+/** Ширины колонок из комментария в тексте; в строгом режиме он остаётся на месте. */
+const split = (text) => (strict.on ? { text, widths: [] } : takeWidths(text, parse));
+
 /** Переносит набранную разметку в документ. */
 function applyRaw() {
   clearTimeout(rawTimer);
   if (!rawTimer || !raw) return;
   rawTimer = 0;
-  const source = takeWidths(raw.text, parse);
+  const source = split(raw.text);
   const kept = widthEntries(view().state.doc);
   editor.action(replaceAll(source.text, true));
   const v = view();
@@ -160,6 +185,9 @@ function reportSoon() {
     if (!editor) return;
     const state = currentState();
     showSource();
+    search?.refresh();
+    contents?.refresh();
+    sync?.update();
     send(state);
     listeners.forEach((f) => f(state));
   }, 80);
@@ -174,14 +202,18 @@ function showSource() {
   source.value = text;
   source.scrollTop = top;
   sourceHistory.reset();
+  layer.refresh();
 }
 
 function setView(next) {
   applyRaw();
+  search?.close();
   mode = ["source", "split"].includes(next) ? next : "rich";
   document.getElementById("editor").hidden = mode === "source";
-  sourceBox().hidden = mode === "rich";
+  document.getElementById("sourcepane").hidden = mode === "rich";
   showSource();
+  layer.refresh();
+  sync.update(); // вне двойного вида подсветка снимается
   if (mode === "source") sourceBox().focus();
   else view().focus();
   reportSoon();
@@ -336,6 +368,23 @@ function alignColumn(alignment) {
   view().dispatch(tr);
 }
 
+/** Новый блок диаграммы с примером; выделен текст примера, чтобы сразу писать своё. */
+function insertDiagram() {
+  const { state } = view();
+  if (isInTable(state) || state.selection.$from.parent.type.spec.code) return;
+  const sample = t("graph TD\n  A[Начало] --> B[Конец]");
+  const block = nodeType("code_block").create({ language: "mermaid" }, state.schema.text(sample));
+  const tr = state.tr.replaceSelectionWith(block);
+  // Где оказался блок: первый «mermaid» с этим текстом не раньше прежнего абзаца.
+  let at = null;
+  tr.doc.descendants((node, pos) => {
+    if (at === null && node.eq(block) && pos + node.nodeSize >= state.selection.from) at = pos;
+    return at === null;
+  });
+  if (at !== null) tr.setSelection(TextSelection.create(tr.doc, at + 1, at + 1 + sample.length));
+  view().dispatch(tr.scrollIntoView());
+}
+
 function insertRule() {
   const { state } = view();
   view().dispatch(state.tr.replaceSelectionWith(nodeType("hr").create()).scrollIntoView());
@@ -354,17 +403,21 @@ const COMMANDS = {
   codeblock: toggleCodeBlock,
   bullet: () => toggleList("bullet"),
   ordered: () => toggleList("ordered"),
-  task: () => toggleList("task"),
+  task: () => strict.on || toggleList("task"),
   indent: () => run(sinkListItem(nodeType("list_item"))),
   outdent: () => run(liftListItem(nodeType("list_item"))),
   hr: insertRule,
+  diagram: () => strict.on || insertDiagram(),
+  alert: (kind) => strict.on || setAlert(view(), kind),
+  math: () => insertFormula(view(), false),
+  mathBlock: () => insertFormula(view(), true),
   link: setLink,
   image: insertImage,
   replaceImage,
   retargetImage: ({ from, to }) => retargetImage(from, to),
   table: insertTable,
-  highlight: (color) => highlight(view(), color),
-  comment: () => comment(view()),
+  highlight: (color) => strict.on || highlight(view(), color),
+  comment: () => strict.on || comment(view()),
   rowBefore: () => editor.action(callCommand(addRowBeforeCommand.key)),
   rowAfter: () => editor.action(callCommand(addRowAfterCommand.key)),
   // Без строки заголовков таблица в markdown невозможна.
@@ -379,6 +432,25 @@ const COMMANDS = {
 
 // ---------------------------------------------------------------- плагины
 
+/** Картинка из буфера там, где браузер отдаёт её странице (Windows, macOS).
+ *  Если рядом есть обычный текст, вставляется он. */
+const pasteImage = $prose(() => new Plugin({
+  props: {
+    handlePaste: (_view, event) => {
+      const data = event.clipboardData;
+      const file = [...(data?.files || [])].find((f) => /^image\/(png|jpeg|gif|webp|bmp)$/.test(f.type));
+      if (!file || data.getData("text/plain")) return false;
+      const reader = new FileReader();
+      reader.onload = () => send({
+        type: "paste-image", kind: file.type.split("/")[1].replace("jpeg", "jpg"),
+        data: reader.result.slice(reader.result.indexOf(",") + 1),
+      });
+      reader.readAsDataURL(file);
+      return true;
+    },
+  },
+}));
+
 const reporter = $prose(() => new Plugin({
   view: () => ({ update: reportSoon }),
   props: {
@@ -388,7 +460,10 @@ const reporter = $prose(() => new Plugin({
         const a = event.target.closest?.("a[href]");
         if (!a) return false;
         event.preventDefault();
-        if (event.ctrlKey || event.metaKey) send({ type: "open-link", href: a.getAttribute("href") });
+        if (!(event.ctrlKey || event.metaKey)) return false;
+        const href = a.getAttribute("href");
+        if (href.startsWith("#") && goToAnchor(view(), href)) return false;
+        send({ type: "open-link", href });
         return false;
       },
     },
@@ -404,8 +479,9 @@ const resizeGate = $prose(() => new Plugin({
 const notes = $prose(notesPlugin);
 
 const keys = $prose(() => keymap({
-  "Mod-Shift-m": () => { highlight(view(), "yellow"); return true; },
-  "Mod-Alt-m": () => { comment(view()); return true; },
+  "Mod-Shift-m": () => { COMMANDS.highlight("yellow"); return true; },
+  "Mod-Alt-m": () => { COMMANDS.comment(); return true; },
+  "Mod-Alt-f": () => { insertFormula(view(), false); return true; },
   "Mod-k": () => { send({ type: "ask-link" }); listeners.forEach((f) => f(null, "link")); return true; },
   "Mod-0": () => { setHeading(0); return true; },
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((n) =>
@@ -476,6 +552,20 @@ const htmlView = $view(htmlSchema.node, () => (node) => {
   return { dom, stopEvent: onIcon, ignoreMutation: () => true, destroy: hideHint };
 });
 
+/** Документ перечитывается по новым правилам; несохранённое остаётся несохранённым. */
+function switchStrict(on) {
+  applyRaw();
+  const text = markdown();
+  const notesFile = notesText();
+  const before = { saved, savedNotes, dirty: isDirty() };
+  setStrict(on);
+  window.md.load(text, base, notesFile);
+  // Без правок текст тот же буква в букву.
+  raw = { text, doc: view().state.doc };
+  if (before.dirty) ({ saved, savedNotes } = before);
+  else [saved, savedNotes] = [text, notesText()];
+}
+
 // ---------------------------------------------------------------- API
 
 export async function start(root) {
@@ -483,12 +573,16 @@ export async function start(root) {
     .config((ctx) => {
       ctx.set(rootCtx, root);
       ctx.set(preserveSourceCtx, true);
-      ctx.update(remarkStringifyOptionsCtx, (prev) => ({ ...prev, bullet: "-", rule: "-" }));
+      ctx.update(remarkStringifyOptionsCtx,
+        (prev) => keepStringify(formulaStringify({ ...prev, bullet: "-", rule: "-" })));
+      // Одиночная «~» — не зачёркивание: так пишут нижний индекс.
+      ctx.set(remarkGFMPlugin.options.key, { singleTilde: false });
     })
-    .use(commonmark).use(resizeGate).use(columnResizingPlugin).use(gfm).use(frontmatter).use(taskCheckboxPlugin)
-    .use(history).use(clipboard).use(trailing).use(cursor)
+    .use(strictGuard).use(commonmark).use(resizeGate).use(columnResizingPlugin).use(gfm).use(strictRemark).use(frontmatter).use(taskCheckboxPlugin)
+    .use(pasteImage).use(formulas).use(findPlugin).use(diagrams).use(highlighting).use(alertPlugin).use(syncPlugin).use(history).use(clipboard).use(trailing).use(cursor)
     .use(imageView).use(htmlView).use(keys).use(notes).use(reporter)
     .create();
+  guardInputRules(editor.ctx.get(inputRulesCtx));
 
   window.md = {
     load(text, baseUrl = "", notesFile = "") {
@@ -498,11 +592,15 @@ export async function start(root) {
       rawTimer = 0;
       raw = null;
       sourceHistory?.reset();
-      const source = takeWidths(text, parse);
+      const source = split(text);
       editor.action(replaceAll(source.text, true));
-      const widths = matchWidths(view().state.doc, loadNotes(view(), notesFile, reportSoon));
+      heldNotes = notesFile;
+      const tables = loadNotes(view(), strict.on ? "" : notesFile, reportSoon);
+      const widths = matchWidths(view().state.doc, tables);
       source.widths.forEach((w, i) => { if (w) widths[i] = w; });
       view().dispatch(applyWidths(view().state, widths));
+      // Пока документ не меняли, его текст — ровно тот, что загружен.
+      if (strict.on) raw = { text, doc: view().state.doc };
       saved = markdown();
       savedNotes = notesText();
       const v = view();
@@ -536,21 +634,71 @@ export async function start(root) {
         return;
       }
       COMMANDS[name]?.(arg);
-      view().focus();
+      if (!name.startsWith("math")) view().focus();
       reportSoon();
     },
     /** "light", "dark" или null — как в системе. */
     setTheme(theme) {
       if (theme) document.documentElement.dataset.theme = theme;
       else delete document.documentElement.dataset.theme;
+      view().dispatch(view().state.tr); // диаграммы перерисовываются в цветах темы
     },
     focus: () => view().focus(),
     setView,
+    /** Документ отдельной HTML-страницей; картинки — с адресами из документа. */
+    exportHtml(title) {
+      applyRaw();
+      return exportPage(view(), title);
+    },
+    /** Печать средствами самой страницы (Windows и macOS): html с уже встроенными картинками. */
+    print(html) {
+      const frame = document.createElement("iframe");
+      frame.style.cssText = "position:fixed;width:0;height:0;border:0";
+      // Без allow-scripts: в документе чужой HTML не выполнится.
+      frame.setAttribute("sandbox", "allow-same-origin allow-modals");
+      frame.onload = () => {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+        setTimeout(() => frame.remove(), 60000);
+      };
+      frame.srcdoc = html;
+      document.body.append(frame);
+    },
+    /** Курсор в самом документе: сюда можно вставить картинку. */
+    acceptsImage: () => mode !== "source" && view().hasFocus(),
+    find: (replace) => search.open(replace),
+    toggleOutline: () => contents.toggle(),
     getView: () => mode,
     options,
-    setOptions: (values) => Object.assign(options, values),
+    setOptions(values) {
+      if ("strict" in values && values.strict !== strict.on) switchStrict(values.strict);
+      Object.assign(options, values);
+      if (options.language && options.language !== language())
+        setLanguage(options.language, [...["toolbar", "status", "find", "outline"]
+          .map((id) => document.getElementById(id)), sourceBox()]);
+      document.documentElement.style.setProperty("--font-size", `${options.fontSize}pt`);
+      layer.show(options.lineNumbers);
+    },
   };
   watchSource();
+  layer = sourceLayer(sourceBox(), document.getElementById("gutter"));
+  sync = cursorSync({
+    view, source: sourceBox, layer, enabled: () => mode === "split",
+  });
+  // В режиме разметки и при курсоре в ней ищем и переходим в поле разметки.
+  const inSource = () => (mode === "source" || document.activeElement === sourceBox()
+    ? sourceBox() : null);
+  search = finder({ view, source: inSource });
+  contents = outline({ view, source: inSource });
+  addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    if (e.code === "KeyF" && !e.shiftKey) window.md.find(false);
+    else if (e.code === "KeyH" && !e.shiftKey) window.md.find(true);
+    else if (e.code === "KeyO" && e.shiftKey) window.md.toggleOutline();
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   window.md.load("");
   send({ type: "ready" });
 }

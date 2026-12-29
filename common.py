@@ -1,15 +1,21 @@
 """Работа с файлами и ссылками, общая для всех оболочек."""
 import atexit
+import base64
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
+import time
 import zipfile
+from html import unescape
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
+import i18n
 import pack
+from i18n import tr
 
 INDEX = Path(__file__).resolve().parent / "dist" / "index.html"
 VERSION = "0.1.0"
@@ -48,23 +54,23 @@ def unpack(archive, folder):
         with zipfile.ZipFile(archive) as z:
             files = [i for i in z.infolist() if not i.is_dir()]
             if len(files) > UNPACK_FILES or sum(i.file_size for i in files) > UNPACK_LIMIT:
-                raise OSError("Архив слишком большой.")
+                raise OSError(tr("Архив слишком большой."))
             for info in files:
                 parts = info.filename.split("/")
                 if ("\\" in info.filename or ":" in parts[0]
                         or any(part in ("", ".", "..") for part in parts)):
-                    raise OSError(f"Недопустимый путь в архиве: {info.filename}")
+                    raise OSError(tr("Недопустимый путь в архиве: {}", info.filename))
                 target = folder.joinpath(*parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with z.open(info) as source, open(target, "wb") as f:
                     shutil.copyfileobj(source, f)
     except (zipfile.BadZipFile, RuntimeError, NotImplementedError) as e:
-        raise OSError(f"Не удалось прочитать архив: {e}") from e
+        raise OSError(tr("Не удалось прочитать архив: {}", e)) from e
     if (folder / MAIN).is_file():
         return folder / MAIN
     documents = [p for p in folder.glob("*") if p.suffix.lower() == ".md"]
     if len(documents) != 1:
-        raise OSError(f"Это не .mdz: внутри нет {MAIN}.")
+        raise OSError(tr("Это не .mdz: внутри нет {}.", MAIN))
     return documents[0]
 
 
@@ -84,7 +90,7 @@ class Document:
 
     @property
     def name(self):
-        return self.path.name if self.path else "Без имени"
+        return self.path.name if self.path else tr("Без имени")
 
     @property
     def file(self):
@@ -146,10 +152,10 @@ class Document:
         path = Path(path).absolute()
         found = []
         if pack.local_images(text, (self.file or path).parent):
-            found.append("картинки")
+            found.append(tr("картинки"))
         if self.notes:
-            found.append(f"комментарии и оформление в файле «{notes_path(path).name}»")
-        return " и ".join(found)
+            found.append(tr("комментарии и оформление в файле «{}»", notes_path(path).name))
+        return tr(" и ").join(found)
 
     def offers_folder(self, text, path):
         """Пора ли предложить свою папку: у документа есть связанные файлы, а рядом
@@ -184,7 +190,7 @@ class Document:
         folder = path.parent / path.stem
         target = folder / path.name
         if target.exists():
-            raise OSError(f"Такой файл уже есть: {target}")
+            raise OSError(tr("Такой файл уже есть: {}", target))
         moving = self.path is not None and path == self.path
         folder.mkdir(exist_ok=True)
         copies = {}
@@ -284,13 +290,31 @@ class Document:
             shutil.copyfile(image, target)
         return relative_src(target, self.file)
 
+    def save_image(self, data, kind):
+        """Картинка из буфера обмена: файл в images/ рядом с документом.
+        kind — расширение. Возвращает путь для записи в markdown."""
+        kind = kind.lower()
+        if kind not in IMAGES:
+            raise OSError(tr("Такие картинки не поддерживаются: {}", kind))
+        folder = self.file.parent / "images"
+        folder.mkdir(exist_ok=True)
+        stem = time.strftime("image-%Y%m%d-%H%M%S")
+        target, number = folder / f"{stem}.{kind}", 2
+        while True:
+            try:
+                with open(target, "xb") as f:  # чужой файл не затирается
+                    f.write(data)
+                return relative_src(target, self.file)
+            except FileExistsError:
+                target, number = folder / f"{stem}-{number}.{kind}", number + 1
+
     def save(self, text, path=None):
         """Пишет документ и возвращает текст, каким он стал: при переносе в .mdz
         пути картинок из других папок меняются."""
         path = Path(path).absolute() if path else self.path
         if is_mdz(path):
             if self.notes and self.notes_broken:
-                raise OSError("В архиве есть непонятный файл заметок, заменить его нельзя.")
+                raise OSError(tr("В архиве есть непонятный файл заметок, заменить его нельзя."))
             self.bundle(text).write(path)
             if self.work:
                 self.path, self.stamp = path, path.stat().st_mtime_ns
@@ -316,7 +340,7 @@ class Document:
                   if source != bundle.document]
         for source, target in copies:
             if target.exists() and target.read_bytes() != source.read_bytes():
-                raise OSError(f"Рядом уже есть другой файл: {target}")
+                raise OSError(tr("Рядом уже есть другой файл: {}", target))
         for source, target in copies:
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, target)
@@ -325,7 +349,7 @@ class Document:
         """До записи чего-либо: непонятный файл заметок не затирается."""
         notes = notes_path(document)
         if self.notes and notes.exists() and read_notes(notes) is None:
-            raise OSError(f"Это не файл заметок редактора, заменить его нельзя: {notes}")
+            raise OSError(tr("Это не файл заметок редактора, заменить его нельзя: {}", notes))
 
     def _save_notes(self, document):
         notes = notes_path(document)
@@ -338,6 +362,32 @@ class Document:
         """Через временный файл: при сбое старое содержимое остаётся."""
         replace_file(data, path)
         self.path, self.stamp = path, Path(path).stat().st_mtime_ns
+
+
+def embed_images(html, doc_path=None):
+    """Локальные картинки — внутрь страницы, чтобы она открывалась где угодно.
+    Берутся только файлы картинок; прочие адреса остаются как есть."""
+    def embed(match):
+        src = unescape(match[2])
+        parts = urlsplit(src)
+        if parts.scheme not in ("", "file") or parts.netloc or not parts.path:
+            return match[0]
+        path = Path(unquote(parts.path))
+        if not path.is_absolute():
+            if not doc_path:
+                return match[0]
+            path = Path(doc_path).parent / path
+        kind = path.suffix.lower().lstrip(".")
+        if kind not in IMAGES:
+            return match[0]
+        try:
+            data = path.read_bytes()
+        except OSError:
+            return match[0]
+        mime = {"svg": "svg+xml", "jpg": "jpeg"}.get(kind, kind)
+        return f'{match[1]}data:image/{mime};base64,{base64.b64encode(data).decode()}"'
+
+    return re.sub(r'(<img\b[^>]*?\ssrc=")([^"]*)"', embed, html)
 
 
 def notes_path(document):
@@ -377,20 +427,24 @@ def replace_file(data, path):
 HELP = (
     ("Файл", (
         ("Ctrl+N", "Новый документ"), ("Ctrl+O", "Открыть"), ("Ctrl+S", "Сохранить"),
-        ("Ctrl+Shift+S", "Сохранить как"), ("Ctrl+W", "Закрыть окно"), ("F1", "Справка"),
+        ("Ctrl+Shift+S", "Сохранить как"), ("Ctrl+P", "Печать"), ("Ctrl+W", "Закрыть окно"), ("F1", "Справка"),
     )),
     ("Вид", (
         ("Ctrl+/", "Разметка вместо документа"), ("Ctrl+\\", "Разметка рядом"),
+        ("Ctrl+Shift+O", "Оглавление"),
     )),
     ("Правка", (
         ("Ctrl+Z", "Отменить"), ("Ctrl+Shift+Z, Ctrl+Y", "Повторить"),
-        ("Ctrl+щелчок", "Открыть ссылку"),
+        ("Ctrl+щелчок", "Открыть ссылку или перейти к разделу («#название»)"),
+        ("Ctrl+V с картинкой в буфере", "Вставить картинку, файл ляжет в images/"),
+        ("Ctrl+F, Ctrl+H", "Найти, найти и заменить"),
         ("Ctrl+X без выделения", "В разметке: вырезать строку"),
     )),
     ("Оформление", (
         ("Ctrl+B", "Жирный"), ("Ctrl+I", "Курсив"), ("Ctrl+Alt+X", "Зачёркнутый"),
         ("Ctrl+E", "Код в строке"), ("Ctrl+K", "Ссылка"),
         ("Ctrl+Shift+M", "Маркер"), ("Ctrl+Alt+M", "Комментарий"),
+        ("Ctrl+Alt+F", "Формула"), ("Щелчок по формуле", "Править запись LaTeX"),
         ("Ctrl+1 … Ctrl+6", "Заголовок"), ("Ctrl+0", "Обычный текст"),
         ("Ctrl+Shift+B", "Цитата"), ("Ctrl+Alt+C", "Блок кода"),
         ("Ctrl+Alt+8", "Маркированный список"), ("Ctrl+Alt+7", "Нумерованный список"),
@@ -405,13 +459,19 @@ HELP = (
         ("- и пробел", "Маркированный список"), ("1. и пробел", "Нумерованный список"),
         ("[ ] и пробел в пункте списка", "Задача с флажком"),
         ("> и пробел", "Цитата"), ("``` и пробел", "Блок кода"),
-        ("---", "Горизонтальная черта"),
+        ("---", "Горизонтальная черта"), ("```mermaid и пробел", "Диаграмма Mermaid"),
     )),
     ("Набор разметки в тексте", (
         ("**текст**", "Жирный"), ("*текст*", "Курсив"), ("~~текст~~", "Зачёркнутый"),
-        ("`текст`", "Код"),
+        ("`текст`", "Код"), ("$x^2$", "Формула в строке"),
+        ("$$ и пробел в начале строки", "Формула блоком"),
     )),
 )
+
+
+def help_sections():
+    """Справка на языке интерфейса."""
+    return [(tr(title), [(tr(keys), tr(action)) for keys, action in rows]) for title, rows in HELP]
 
 
 def config_dir():
@@ -490,6 +550,61 @@ class Preferences:
     @theme.setter
     def theme(self, value):
         self._put("theme", value)
+
+    FONT_SIZES = range(8, 29)
+
+    @property
+    def font_size(self):
+        value = self._read().get("font_size")
+        return value if isinstance(value, int) and value in self.FONT_SIZES else 11
+
+    @font_size.setter
+    def font_size(self, value):
+        self._put("font_size", min(max(int(value), self.FONT_SIZES[0]), self.FONT_SIZES[-1]))
+
+    @property
+    def line_numbers(self):
+        return self._read().get("line_numbers") is True
+
+    @line_numbers.setter
+    def line_numbers(self, value):
+        self._put("line_numbers", bool(value))
+
+    @property
+    def language(self):
+        """Выбор пользователя: "system", "ru" или "en"."""
+        value = self._read().get("language")
+        return value if value in i18n.CHOICES else "system"
+
+    @language.setter
+    def language(self, value):
+        if value in i18n.CHOICES:
+            self._put("language", value)
+
+    @property
+    def strict(self):
+        """Только стандартный markdown, без расширений и своих функций."""
+        return self._read().get("strict") is True
+
+    @strict.setter
+    def strict(self, value):
+        self._put("strict", bool(value))
+
+    @property
+    def reopen_last(self):
+        return self._read().get("reopen_last") is True
+
+    @reopen_last.setter
+    def reopen_last(self, value):
+        self._put("reopen_last", bool(value))
+
+    def options(self):
+        """То, что передаётся странице редактора."""
+        return {"resizeColumns": self.resize_columns, "lineNumbers": self.line_numbers,
+                "fontSize": self.font_size, "reopenLast": self.reopen_last,
+                "strict": self.strict,
+                # Язык меняется только при запуске: тот, что действует сейчас, и выбор.
+                "language": i18n.LANG, "languageChoice": self.language}
 
     @property
     def resize_columns(self):

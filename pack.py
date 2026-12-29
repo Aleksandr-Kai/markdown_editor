@@ -12,6 +12,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from urllib.request import url2pathname
 
+from i18n import tr
+
 MARKDOWN = (".md", ".markdown", ".mdown", ".mkd")
 OUTSIDE = "files"
 
@@ -186,26 +188,26 @@ class Pack:
     def summary(self, limit=15):
         """Список для подтверждения: пользователь видит, что именно отдаёт."""
         others = [p for p in self.names if p != self.document]
-        lines = [f"Связанных файлов: {len(others)}" if others else
-                 "Связанных файлов нет, в архиве будет только документ."]
+        lines = [tr("Связанных файлов: {}", len(others)) if others else
+                 tr("Связанных файлов нет, в архиве будет только документ.")]
         # Файлы из чужих папок первыми: их важнее всего увидеть.
         others.sort(key=lambda p: not self._outside(p))
-        lines += [f"• {p}  (из другой папки)" if self._outside(p) else
+        lines += [tr("• {}  (из другой папки)", p) if self._outside(p) else
                   f"• {self.names[p]}" for p in others[:limit]]
         if len(others) > limit:
-            lines.append(f"…и ещё {len(others) - limit}")
-        for title, paths in (("Не найдены", self.missing),
-                             ("Пропущены скрытые файлы", self.skipped)):
+            lines.append(tr("…и ещё {}", len(others) - limit))
+        for title, paths in ((tr("Не найдены"), self.missing),
+                             (tr("Пропущены скрытые файлы"), self.skipped)):
             if paths:
                 lines += ["", f"{title}:"] + [f"• {p}" for p in paths[:5]]
                 if len(paths) > 5:
-                    lines.append(f"…и ещё {len(paths) - 5}")
+                    lines.append(tr("…и ещё {}", len(paths) - 5))
         return "\n".join(lines)
 
     def write(self, archive):
         archive = Path(os.path.realpath(archive))  # ссылку не заменяем файлом
         if any(os.path.realpath(archive) == os.path.realpath(p) for p in self.names):
-            raise OSError("Архив нельзя записать поверх файла, который в него входит.")
+            raise OSError(tr("Архив нельзя записать поверх файла, который в него входит."))
         fd, temp = tempfile.mkstemp(dir=archive.parent, suffix=".zip.tmp")
         os.close(fd)
         try:

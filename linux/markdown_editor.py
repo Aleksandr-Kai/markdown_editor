@@ -16,11 +16,13 @@ gi.require_version("Graphene", "1.0")
 gi.require_version("Gsk", "4.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("WebKit", "6.0")
-from gi.repository import Gdk, Gio, GLib, Graphene, Gsk, Gtk, Pango, WebKit  # noqa: E402
+from gi.repository import Gdk, Gio, GLib, GObject, Graphene, Gsk, Gtk, Pango, WebKit  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import common  # noqa: E402
+import i18n  # noqa: E402
 import pack  # noqa: E402
+from i18n import tr  # noqa: E402
 
 # Совпадает с именем .desktop-файла: по нему Wayland находит значок приложения.
 # Во Flatpak имя задаёт сама упаковка (FLATPAK_ID).
@@ -35,6 +37,16 @@ THEME_DIRS = (Path.home() / ".themes", Path(GLib.get_user_data_dir()) / "themes"
 CSS = """
 .status { padding: 4px 10px; }
 .tools button:checked { background: alpha(currentColor, 0.18); }
+.views { border: 1px solid alpha(currentColor, 0.18); border-radius: 9px; padding: 2px; }
+.views button { min-height: 22px; min-width: 30px; padding: 1px 4px; border-radius: 7px; }
+.views button:checked { background: alpha(currentColor, 0.14); }
+.settings .card { border: 1px solid alpha(currentColor, 0.15); border-radius: 8px;
+    background: alpha(currentColor, 0.03); }
+.settings .setting { padding: 10px 14px; min-height: 34px; }
+.settings .heading { margin-top: 6px; }
+.settings .note { font-size: 0.9em; }
+.settings .value { padding: 0 6px; border-top: 1px solid alpha(currentColor, 0.15);
+    border-bottom: 1px solid alpha(currentColor, 0.15); }
 """
 
 def apply_theme(choice):
@@ -58,6 +70,34 @@ def apply_theme(choice):
 
 
 BLOCKS = ["Обычный текст"] + [f"Заголовок {n}" for n in range(1, 7)]
+
+
+# Свой набор значков: общий с веб-панелью, рисуется линиями в цвет текста.
+ICONS = json.loads((common.INDEX.parent / "icons.json").read_text(encoding="utf-8"))
+
+
+class Icon(Gtk.Widget):
+    SIZE = 18
+
+    def __init__(self, name):
+        super().__init__(halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.path = Gsk.Path.parse(ICONS[name])
+        solid = ICONS.get(f"{name}-fill")  # у некоторых значков есть закрашенная часть
+        self.solid = Gsk.Path.parse(solid) if solid else None
+
+    def do_measure(self, _orientation, _for_size):
+        return self.SIZE, self.SIZE, -1, -1
+
+    def do_snapshot(self, snapshot):
+        stroke = Gsk.Stroke.new(1.8)
+        stroke.set_line_cap(Gsk.LineCap.ROUND)
+        stroke.set_line_join(Gsk.LineJoin.ROUND)
+        snapshot.save()
+        snapshot.scale(self.SIZE / 24, self.SIZE / 24)
+        snapshot.append_stroke(self.path, stroke, self.get_color())
+        if self.solid:
+            snapshot.append_fill(self.solid, Gsk.FillRule.WINDING, self.get_color())
+        snapshot.restore()
 
 
 class WrapLayout(Gtk.LayoutManager):
@@ -145,6 +185,12 @@ class Window(Gtk.ApplicationWindow):
             ("save-as", self.save_as), ("close", self.close), ("about", self.about),
             ("settings", self.show_settings), ("pack", self.pack_document),
             ("help", self.show_help),
+            ("export-html", lambda: self.export("html")),
+            ("export-pdf", lambda: self.export("pdf")),
+            ("print", lambda: self.export("print")),
+            ("find", lambda: self.page("md.find(false)")),
+            ("replace", lambda: self.page("md.find(true)")),
+            ("outline", lambda: self.page("md.toggleOutline()")),
             ("view-source", lambda: self.toggle_view("source")),
             ("view-split", lambda: self.toggle_view("split")),
         ):
@@ -172,25 +218,26 @@ class Window(Gtk.ApplicationWindow):
             item.set_action_and_target_value("win.open-recent", GLib.Variant("s", path))
             files.append_item(item)
         if files.get_n_items():
-            rest.append("Очистить список", "win.clear-recent")
+            rest.append(tr("Очистить список"), "win.clear-recent")
         else:
-            files.append("Список пуст", "win.none")
+            files.append(tr("Список пуст"), "win.none")
         menu.append_section(None, files)
         menu.append_section(None, rest)
         button.set_menu_model(menu)
 
-    def button(self, tip, icon=None, label=None, command=None, arg=None, toggle=None):
+    def button(self, tip, icon, command=None, arg=None, toggle=None):
         cls = Gtk.ToggleButton if toggle else Gtk.Button
-        button = cls(tooltip_text=tip, focus_on_click=False)
-        if icon:
-            button.set_icon_name(icon + "-symbolic")
-        else:
-            button.set_label(label)
+        button = cls(tooltip_text=tip, focus_on_click=False, child=Icon(icon))
         if command:
             button.connect("clicked", lambda *_: self.run(command, arg))
         if toggle:
             self.toggles[toggle] = button
         return button
+
+    @staticmethod
+    def menu_button(tip, icon):
+        """Кнопка с выпадающим окном: только значок, без стрелки."""
+        return Gtk.MenuButton(tooltip_text=tip, focus_on_click=False, child=Icon(icon))
 
     @staticmethod
     def linked(*widgets):
@@ -203,110 +250,133 @@ class Window(Gtk.ApplicationWindow):
         header = Gtk.HeaderBar()
         self.set_titlebar(header)
         for icon, tip, action in (
-            ("document-new", "Новый (Ctrl+N)", "new"),
-            ("document-open", "Открыть (Ctrl+O)", "open"),
-            ("md-save", "Сохранить (Ctrl+S)", "save"),
+            ("new", tr("Новый (Ctrl+N)"), "new"),
+            ("open", tr("Открыть (Ctrl+O)"), "open"),
+            ("save", tr("Сохранить (Ctrl+S)"), "save"),
         ):
             button = self.button(tip, icon)
             button.set_action_name("win." + action)
             header.pack_start(button)
-        recent = Gtk.MenuButton(icon_name="document-open-recent-symbolic",
-                                tooltip_text="Недавние файлы", focus_on_click=False)
+        recent = self.menu_button(tr("Недавние файлы"), "recent")
         recent.set_create_popup_func(self.fill_recent)
         header.pack_start(recent)
         self.history_buttons = [
-            self.button("Отменить (Ctrl+Z)", "edit-undo", command="undo"),
-            self.button("Повторить (Ctrl+Shift+Z)", "edit-redo", command="redo")]
+            self.button(tr("Отменить (Ctrl+Z)"), "undo", "undo"),
+            self.button(tr("Повторить (Ctrl+Shift+Z)"), "redo", "redo")]
         for button in self.history_buttons:
             header.pack_start(button)
         menu = Gio.Menu()
-        menu.append("Запаковать в архив…", "win.pack")
-        menu.append("Настройки", "win.settings")
-        menu.append("Справка", "win.help")
-        menu.append("О программе", "win.about")
-        header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu,
-                                       tooltip_text="Меню"))
+        menu.append(tr("Найти…"), "win.find")
+        menu.append(tr("Найти и заменить…"), "win.replace")
+        menu.append(tr("Оглавление"), "win.outline")
+        menu.append(tr("Экспорт в HTML…"), "win.export-html")
+        menu.append(tr("Экспорт в PDF…"), "win.export-pdf")
+        menu.append(tr("Печать…"), "win.print")
+        menu.append(tr("Запаковать в архив…"), "win.pack")
+        menu.append(tr("Настройки"), "win.settings")
+        menu.append(tr("Справка"), "win.help")
+        menu.append(tr("О программе"), "win.about")
+        burger = self.menu_button(tr("Меню"), "menu")
+        burger.set_menu_model(menu)
+        header.pack_end(burger)
         bar = self.tool_bar = Gtk.Box(css_classes=["tools"], margin_top=6, margin_bottom=6,
                       margin_start=8, margin_end=8)
         bar.set_layout_manager(WrapLayout())
-        self.block = Gtk.DropDown.new_from_strings(BLOCKS)
-        self.block.set_tooltip_text("Стиль абзаца (Ctrl+0…6)")
+        self.block = Gtk.DropDown.new_from_strings([tr(name) for name in BLOCKS])
+        self.block.set_tooltip_text(tr("Стиль абзаца (Ctrl+0…6)"))
         self.block.connect("notify::selected", self.on_block)
 
         self.link_button = self.popover_button(
-            "Ссылка (Ctrl+K)", "insert-link",
-            [("href", "Адрес", "https://"), ("text", "Текст", "")], "link",
+            tr("Ссылка (Ctrl+K)"), "link",
+            [("href", tr("Адрес"), "https://"), ("text", tr("Текст"), "")], "link",
             lambda: (self.state.get("link") or "https://", self.state.get("selection", "")))
-        groups = [
-            [self.block],
-            [self.button("Жирный (Ctrl+B)", "format-text-bold", command="bold",
-                         toggle="bold"),
-             self.button("Курсив (Ctrl+I)", "format-text-italic", command="italic",
-                         toggle="italic"),
-             self.button("Зачёркнутый", "format-text-strikethrough", command="strike",
-                         toggle="strike"),
-             self.button("Код в строке (Ctrl+E)", label="</>", command="code",
-                         toggle="code"),
-             self.button("Убрать форматирование", "edit-clear-all", command="clear")],
-            [self.button("Маркированный список", "view-list-bullet", command="bullet",
-                         toggle="bullet"),
-             self.button("Нумерованный список", "view-list-ordered", command="ordered",
-                         toggle="ordered"),
-             self.button("Список задач", "checkbox-checked", command="task",
-                         toggle="task"),
-             self.button("Уменьшить вложенность (Shift+Tab)", "format-indent-less",
-                         command="outdent"),
-             self.button("Увеличить вложенность (Tab)", "format-indent-more",
-                         command="indent")],
-            [self.button("Цитата", label="Цитата", command="quote", toggle="quote"),
-             self.button("Блок кода", label="Блок кода", command="codeblock",
-                         toggle="codeblock")],
-            [self.link_button,
-             self.popover_button("Картинка", "insert-image",
-                                 [("src", "Путь или адрес", ""), ("alt", "Описание", "")],
-                                 "image", browse=self.pick_image),
-             self.popover_button("Вставить таблицу", None,
-                                 [("rows", "Строк", (3, 2)), ("cols", "Столбцов", (3, 1))],
-                                 "table", label="Таблица"),
-             self.button("Горизонтальная черта", label="—", command="hr")],
-            [self.marker_button(),
-             self.button("Комментарий к выделенному (Ctrl+Alt+M)", label="Комментарий",
-                         command="comment")],
+        button = self.button
+        # Слева стандартный markdown, дальше общепринятые расширения, в конце своё.
+        sections = [
+            [
+                [self.block],
+                [button(tr("Жирный (Ctrl+B)"), "bold", "bold", toggle="bold"),
+                 button(tr("Курсив (Ctrl+I)"), "italic", "italic", toggle="italic"),
+                 button(tr("Код в строке (Ctrl+E)"), "code", "code", toggle="code"),
+                 button(tr("Убрать форматирование"), "clear", "clear")],
+                [button(tr("Маркированный список"), "bullet", "bullet", toggle="bullet"),
+                 button(tr("Нумерованный список"), "ordered", "ordered", toggle="ordered"),
+                 button(tr("Уменьшить вложенность (Shift+Tab)"), "outdent", "outdent"),
+                 button(tr("Увеличить вложенность (Tab)"), "indent", "indent")],
+                [button(tr("Цитата"), "quote", "quote", toggle="quote"),
+                 button(tr("Блок кода"), "codeblock", "codeblock", toggle="codeblock")],
+                [self.link_button,
+                 self.popover_button(tr("Картинка"), "image",
+                                     [("src", tr("Путь или адрес"), ""), ("alt", tr("Описание"), "")],
+                                     "image", browse=self.pick_image),
+                 button(tr("Горизонтальная черта"), "hr", "hr")],
+            ],
+            [
+                [button(tr("Зачёркнутый"), "strike", "strike", toggle="strike"),
+                 button(tr("Список задач"), "task", "task", toggle="task"),
+                 self.popover_button(tr("Таблица"), "table",
+                                     [("rows", tr("Строк"), (3, 2)), ("cols", tr("Столбцов"), (3, 1))],
+                                     "table")],
+                [button(tr("Формула в строке (Ctrl+Alt+F)"), "math", "math"),
+                 button(tr("Формула отдельным блоком"), "math-block", "mathBlock"),
+                 button(tr("Диаграмма Mermaid"), "diagram", "diagram"),
+                 self.alert_button()],
+            ],
+            [
+                [self.marker_button(),
+                 button(tr("Комментарий к выделенному (Ctrl+Alt+M)"), "comment", "comment")],
+            ],
         ]
-        for widgets in groups:
-            bar.append(self.linked(*widgets))
+        self.extra = []  # расширения и свои функции: в строгом режиме скрыты
+        for number, groups in enumerate(sections):
+            added = []
+            if number:
+                added.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL,
+                                           margin_start=4, margin_end=4))
+            added += [self.linked(*widgets) for widgets in groups]
+            for widget in added:
+                bar.append(widget)
+            if number:
+                self.extra += added
+        self.show_extra()
 
         content = WebKit.UserContentManager()
         content.register_script_message_handler("host", None)
         content.connect("script-message-received::host", self.on_message)
         self.web = WebKit.WebView(user_content_manager=content, vexpand=True)
         self.web.connect("decide-policy", self.on_policy)
+        # Картинку из буфера WebKitGTK странице не отдаёт, её берёт оболочка.
+        keys = Gtk.EventControllerKey(propagation_phase=Gtk.PropagationPhase.CAPTURE)
+        keys.connect("key-pressed", self.on_key)
+        self.web.add_controller(keys)
         self.web.load_uri(common.INDEX.as_uri())
 
         self.status = Gtk.Label(xalign=0, css_classes=["status"],
                                 ellipsize=Pango.EllipsizeMode.END)
         self.status.set_hexpand(True)
         self.view_mode = "rich"
-        self.view_button = Gtk.Button(
-            label="text", focus_on_click=False, width_request=80,
-            tooltip_text="Вид: текст, разметка (Ctrl+/) или оба (Ctrl+\\)")
-        self.view_button.connect("clicked", lambda *_: self.next_view())
+        # Переключатель из трёх значков: документ, оба рядом, разметка.
+        switcher = Gtk.Box(css_classes=["views"], spacing=2, valign=Gtk.Align.CENTER)
+        self.view_buttons = {}
+        for mode, icon, tip in (("rich", "view-text", tr("Документ")),
+                                ("split", "view-split", tr("Оба рядом (Ctrl+\\)")),
+                                ("source", "view-md", tr("Разметка (Ctrl+/)"))):
+            button = Gtk.ToggleButton(child=Icon(icon), tooltip_text=tip, focus_on_click=False,
+                                      active=mode == "rich", css_classes=["flat"])
+            button.connect("clicked", lambda _b, m=mode: self.set_view(m))
+            switcher.append(button)
+            self.view_buttons[mode] = button
         status_row = Gtk.Box(margin_end=6, margin_top=2, margin_bottom=2)
         status_row.append(self.status)
-        status_row.append(self.view_button)
+        status_row.append(switcher)
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         for widget in (bar, Gtk.Separator(), self.web, status_row):
             root.append(widget)
         self.set_child(root)
 
-    def popover_button(self, tip, icon, fields, command, defaults=None, label=None,
-                       browse=None):
+    def popover_button(self, tip, icon, fields, command, defaults=None, browse=None):
         """Кнопка с маленькой формой. Число задаётся как (по умолчанию, минимум)."""
-        button = Gtk.MenuButton(tooltip_text=tip, focus_on_click=False)
-        if icon:
-            button.set_icon_name(icon + "-symbolic")
-        else:
-            button.set_label(label)
+        button = self.menu_button(tip, icon)
         grid = Gtk.Grid(column_spacing=10, row_spacing=6)
         inputs = {}
         for line, (name, title, value) in enumerate(fields):
@@ -320,11 +390,10 @@ class Window(Gtk.ApplicationWindow):
             grid.attach(widget, 1, line, 1, 1)
             inputs[name] = widget
             if browse and line == 0:
-                choose = Gtk.Button(icon_name="document-open-symbolic",
-                                    tooltip_text="Выбрать файл…")
+                choose = Gtk.Button(child=Icon("open"), tooltip_text=tr("Выбрать файл…"))
                 choose.connect("clicked", lambda *_, b=button, w=widget: browse(b, w))
                 grid.attach(choose, 2, line, 1, 1)
-        ok = Gtk.Button(label="Вставить")
+        ok = Gtk.Button(label=tr("Вставить"))
         grid.attach(ok, 1, len(fields), 1, 1)
         if command == "table":
             self.table_insert = ok
@@ -357,12 +426,25 @@ class Window(Gtk.ApplicationWindow):
         ok.connect("clicked", apply)
         return button
 
-    def marker_button(self):
-        button = Gtk.MenuButton(label="Маркер", focus_on_click=False,
-                                tooltip_text="Выделить маркером (Ctrl+Shift+M — жёлтым)")
+    def alert_button(self):
+        button = self.menu_button(tr("Алерт: цветной блок GitHub"), "alert")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        for text, color in (("Жёлтый", "yellow"), ("Зелёный", "green"), ("Голубой", "blue"),
-                            ("Розовый", "pink"), ("Убрать маркер", None)):
+        for text, kind in ((tr("Заметка"), "note"), (tr("Совет"), "tip"), (tr("Важно"), "important"),
+                           (tr("Внимание"), "warning"), (tr("Осторожно"), "caution")):
+            row = Gtk.Box(spacing=10)
+            row.append(Icon(kind))
+            row.append(Gtk.Label(label=text))
+            item = Gtk.Button(child=row, css_classes=["flat"])
+            item.connect("clicked", lambda *_, k=kind: (button.popdown(), self.run("alert", k)))
+            box.append(item)
+        button.set_popover(Gtk.Popover(child=box))
+        return button
+
+    def marker_button(self):
+        button = self.menu_button(tr("Маркер (Ctrl+Shift+M — жёлтым)"), "marker")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        for text, color in ((tr("Жёлтый"), "yellow"), (tr("Зелёный"), "green"), (tr("Голубой"), "blue"),
+                            (tr("Розовый"), "pink"), (tr("Убрать маркер"), None)):
             item = Gtk.Button(label=text)
             item.connect("clicked", lambda *_, c=color:
                          (button.popdown(), self.run("highlight", c)))
@@ -377,7 +459,7 @@ class Window(Gtk.ApplicationWindow):
         def action(text, command, arg=None, icon=None):
             button = Gtk.Button(tooltip_text=text, hexpand=True)
             if icon:
-                button.set_icon_name(icon + "-symbolic")
+                button.set_child(Icon(icon))
             else:
                 button.set_label(text)
             button.connect("clicked", lambda *_: (menu.popdown(), self.run(command, arg)))
@@ -385,20 +467,20 @@ class Window(Gtk.ApplicationWindow):
 
         box.append(Gtk.Separator(margin_top=4))
         for items in (
-            [("+ строка выше", "rowBefore"), ("+ строка ниже", "rowAfter")],
-            [("+ столбец слева", "colBefore"), ("+ столбец справа", "colAfter")],
-            [("− строка", "rowDelete"), ("− столбец", "colDelete")],
+            [(tr("+ строка выше"), "rowBefore"), (tr("+ строка ниже"), "rowAfter")],
+            [(tr("+ столбец слева"), "colBefore"), (tr("+ столбец справа"), "colAfter")],
+            [(tr("− строка"), "rowDelete"), (tr("− столбец"), "colDelete")],
         ):
             row = self.linked(*(action(text, command) for text, command in items))
             row.set_homogeneous(True)
             box.append(row)
         align = self.linked(*(
-            action(tip, "align", side, "format-justify-" + side)
-            for side, tip in (("left", "Столбец по левому краю"),
-                              ("center", "Столбец по центру"),
-                              ("right", "Столбец по правому краю"))))
+            action(tip, "align", side, "align-" + side)
+            for side, tip in (("left", tr("Столбец по левому краю")),
+                              ("center", tr("Столбец по центру")),
+                              ("right", tr("Столбец по правому краю")))))
         box.append(align)
-        box.append(action("Удалить таблицу", "tableDelete"))
+        box.append(action(tr("Удалить таблицу"), "tableDelete"))
         return box
 
     def pick_image(self, button, entry):
@@ -412,6 +494,54 @@ class Window(Gtk.ApplicationWindow):
 
         self.choose_image(picked)
 
+    def on_key(self, _controller, keyval, _code, state):
+        paste = (state & Gdk.ModifierType.CONTROL_MASK
+                 and Gdk.keyval_to_lower(keyval) in (Gdk.KEY_v, Gdk.KEY_Cyrillic_em)
+                 or state & Gdk.ModifierType.SHIFT_MASK and keyval == Gdk.KEY_Insert)
+        return bool(paste) and self.paste_image()
+
+    def paste_image(self):
+        """False, если в буфере не картинка: тогда вставка идёт обычным путём."""
+        formats = self.get_clipboard().get_formats()
+        types = formats.get_mime_types() or []
+        image = (formats.contain_gtype(Gdk.Texture)
+                 or any(t.startswith("image/") for t in types))
+        text = (formats.contain_gtype(GObject.TYPE_STRING)
+                or any(t.startswith("text/plain") for t in types))
+        if not self.ready or not image or text:
+            return False
+
+        def read(clipboard, result):
+            try:
+                texture = clipboard.read_texture_finish(result)
+            except GLib.Error as e:
+                self.show_error(tr("Не удалось вставить картинку"), e.message)
+                return
+            if texture:
+                self.add_pasted(texture.save_to_png_bytes().get_data(), "png")
+
+        def allowed(answer):  # в разметке и в поле поиска картинке не место
+            if answer == "true":
+                self.get_clipboard().read_texture_async(None, read)
+
+        self.js("md.acceptsImage()", allowed)
+        return True
+
+    def add_pasted(self, data, kind):
+        def add():
+            try:
+                src = self.doc.save_image(data, kind)
+            except OSError as e:
+                self.show_error(tr("Не удалось вставить картинку"), str(e))
+                return
+            self.run("image", {"src": src, "alt": ""})
+
+        # Без файла документа картинку некуда положить: сначала сохраняем.
+        if self.doc.path:
+            add()
+        else:
+            self.save_as(add, tr("Без имени.mdz"))
+
     def check_image(self, src):
         doc = self.doc
         image = doc.outside_image(src)
@@ -424,15 +554,14 @@ class Window(Gtk.ApplicationWindow):
             try:
                 copy = doc.copy_image(image)
             except OSError as e:
-                self.show_error("Не удалось скопировать картинку",
-                                f"{e}\nСсылка осталась прежней.")
+                self.show_error(tr("Не удалось скопировать картинку"),
+                                tr("{}\nСсылка осталась прежней.", e))
                 return
             self.run("retargetImage", {"from": src, "to": copy})
 
-        self.ask("Ссылка на картинку вызовет проблемы",
-                 f"{common.OUTSIDE_WARNING}\n\nСкопировать её в папку images рядом "
-                 f"с документом?\n{image}",
-                 ["Оставить как есть", "Скопировать"], 1, answered)
+        self.ask(tr("Ссылка на картинку вызовет проблемы"),
+                 tr("{}\n\nСкопировать её в папку images рядом с документом?\n{}", tr(common.OUTSIDE_WARNING), image),
+                 [tr("Оставить как есть"), tr("Скопировать")], 1, answered)
 
     def replace_image(self):
         def picked(src):
@@ -453,17 +582,17 @@ class Window(Gtk.ApplicationWindow):
                 try:
                     src = self.doc.image_src(path)  # в .mdz файл копируется внутрь
                 except OSError as e:
-                    self.show_error("Не удалось добавить картинку", str(e))
+                    self.show_error(tr("Не удалось добавить картинку"), str(e))
             then(src)
 
         def choose():
-            images = Gtk.FileFilter(name="Картинки")
+            images = Gtk.FileFilter(name=tr("Картинки"))
             for extension in common.IMAGES:
                 images.add_suffix(extension)
             filters = Gio.ListStore.new(Gtk.FileFilter)
             filters.append(images)
             dialog = Gtk.FileDialog(
-                title="Выбрать картинку", filters=filters, default_filter=images,
+                title=tr("Выбрать картинку"), filters=filters, default_filter=images,
                 initial_folder=Gio.File.new_for_path(str(self.doc.path.parent)))
             dialog.open(self, None, chosen)
 
@@ -471,7 +600,7 @@ class Window(Gtk.ApplicationWindow):
         if self.doc.path:
             choose()
         else:
-            self.save_as(choose, "Без имени.mdz")
+            self.save_as(choose, tr("Без имени.mdz"))
 
     def apply_palette(self):
         """Палитра следует за темой: светлый текст окна значит тёмная тема."""
@@ -496,7 +625,7 @@ class Window(Gtk.ApplicationWindow):
         grid = Gtk.Grid(column_spacing=24, row_spacing=6, margin_top=12, margin_bottom=16,
                         margin_start=20, margin_end=20)
         line = 0
-        for title, rows in common.HELP:
+        for title, rows in common.help_sections():
             grid.attach(Gtk.Label(label=title, xalign=0, margin_top=10,
                                   css_classes=["heading"]), 0, line, 2, 1)
             line += 1
@@ -507,12 +636,14 @@ class Window(Gtk.ApplicationWindow):
                             1, line, 1, 1)
                 line += 1
         scroller = Gtk.ScrolledWindow(child=grid, hscrollbar_policy=Gtk.PolicyType.NEVER)
-        self.tool_window("Справка", scroller, default_width=600, default_height=640)
+        self.tool_window(tr("Справка"), scroller, default_width=600, default_height=640)
 
-    def tool_window(self, title, child, **options):
+    def tool_window(self, title, child, header=False, **options):
         """Вспомогательное окно, закрывается по Esc."""
         dialog = Gtk.Window(title=title, transient_for=self, modal=True, child=child,
                             destroy_with_parent=True, **options)
+        if header:  # такой же заголовок, как у главного окна
+            dialog.set_titlebar(Gtk.HeaderBar())
         keys = Gtk.ShortcutController()
         keys.add_shortcut(Gtk.Shortcut.new(
             Gtk.ShortcutTrigger.parse_string("Escape"),
@@ -520,59 +651,114 @@ class Window(Gtk.ApplicationWindow):
         dialog.add_controller(keys)
         dialog.present()
 
-    VIEWS = {"rich": "text", "source": "md", "split": "text|md"}
-
-    def next_view(self):
-        order = list(self.VIEWS)
-        self.set_view(order[(order.index(self.view_mode) + 1) % len(order)])
-
     def toggle_view(self, mode):
         self.set_view("rich" if self.view_mode == mode else mode)
 
     def set_view(self, mode):
-        if not self.ready:
-            return
-        self.view_mode = mode
-        self.view_button.set_label(self.VIEWS[mode])
-        self.js(f"md.setView({json.dumps(mode)})")
-        self.web.grab_focus()
+        if self.ready:
+            self.view_mode = mode
+            self.js(f"md.setView({json.dumps(mode)})")
+            self.web.grab_focus()
+        # Нажатая кнопка всегда одна — та, что соответствует виду.
+        for name, button in self.view_buttons.items():
+            button.set_active(name == self.view_mode)
 
-    def set_resize_columns(self, value):
-        self.get_application().preferences.resize_columns = value
+    def set_option(self, name, value):
+        """Настройка сразу действует во всех окнах."""
+        setattr(self.get_application().preferences, name, value)
         for window in self.get_application().get_windows():
             if isinstance(window, Window) and window.ready:
                 window.apply_options()
 
+    def show_extra(self):
+        for widget in self.extra:
+            widget.set_visible(not self.get_application().preferences.strict)
+
     def apply_options(self):
-        value = self.get_application().preferences.resize_columns
-        self.js(f"md.setOptions({json.dumps({'resizeColumns': value})})")
+        self.show_extra()
+        self.js(f"md.setOptions({json.dumps(self.get_application().preferences.options())})")
+
+    def settings_row(self, icon, title, control, note=""):
+        row = Gtk.Box(spacing=12, css_classes=["setting"])
+        row.append(Icon(icon))
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True,
+                       valign=Gtk.Align.CENTER)
+        text.append(Gtk.Label(label=title, xalign=0))
+        if note:
+            text.append(Gtk.Label(label=note, xalign=0, wrap=True, max_width_chars=34,
+                                  css_classes=["dim-label", "note"]))
+        row.append(text)
+        control.set_valign(Gtk.Align.CENTER)
+        row.append(control)
+        return row
+
+    def settings_section(self, page, title, rows):
+        page.append(Gtk.Label(label=title, xalign=0, css_classes=["heading"]))
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, css_classes=["card"])
+        for number, row in enumerate(rows):
+            if number:
+                card.append(Gtk.Separator())
+            card.append(row)
+        page.append(card)
+
+    def settings_switch(self, name):
+        switch = Gtk.Switch(active=getattr(self.get_application().preferences, name))
+        switch.connect("notify::active", lambda s, _p: self.set_option(name, s.get_active()))
+        return switch
 
     def show_settings(self):
+        preferences = self.get_application().preferences
         c = self.get_color()
         dark = 0.3 * c.red + 0.59 * c.green + 0.11 * c.blue > 0.5
-        light_button = Gtk.ToggleButton(label="Светлая", active=not dark)
-        dark_button = Gtk.ToggleButton(label="Тёмная", active=dark, group=light_button)
+        light_button = Gtk.ToggleButton(label=tr("Светлая"), active=not dark)
+        dark_button = Gtk.ToggleButton(label=tr("Тёмная"), active=dark, group=light_button)
         for button, choice in ((light_button, "light"), (dark_button, "dark")):
             button.connect("toggled", lambda b, value=choice:
                            self.set_theme(value) if b.get_active() else None)
-        row = Gtk.Box(spacing=24, margin_top=20, margin_bottom=20, margin_start=20,
-                      margin_end=20)
-        row.append(Gtk.Label(label="Тема", xalign=0, hexpand=True))
-        row.append(self.linked(light_button, dark_button))
-        switch = Gtk.Switch(active=self.get_application().preferences.resize_columns,
-                            valign=Gtk.Align.CENTER)
-        switch.connect("notify::active", lambda s, _p: self.set_resize_columns(s.get_active()))
-        columns = Gtk.Box(spacing=24, margin_start=20, margin_end=20, margin_bottom=20)
-        label = Gtk.Label(xalign=0, hexpand=True, wrap=True,
-                          label="Менять ширину колонок мышью\n"
-                                "<small>Ширины хранятся в файле заметок, не в .md</small>",
-                          use_markup=True)
-        columns.append(label)
-        columns.append(switch)
-        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        page.append(row)
-        page.append(columns)
-        self.tool_window("Настройки", page, resizable=False, default_width=420)
+
+        size = Gtk.Label(width_chars=6, css_classes=["value"])
+
+        def resize(step):
+            if step:
+                self.set_option("font_size", preferences.font_size + step)
+            size.set_label(tr("{} пт", preferences.font_size))
+
+        resize(0)
+        smaller = Gtk.Button(child=Icon("minus"), tooltip_text=tr("Меньше"))
+        larger = Gtk.Button(child=Icon("plus"), tooltip_text=tr("Больше"))
+        smaller.connect("clicked", lambda *_: resize(-1))
+        larger.connect("clicked", lambda *_: resize(1))
+
+        page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=14,
+                       margin_bottom=18, margin_start=18, margin_end=18,
+                       css_classes=["settings"])
+        languages = ["system", "ru", "en"]
+        language = Gtk.DropDown.new_from_strings([tr("Как в системе"), "Русский", "English"])
+        language.set_selected(languages.index(preferences.language))
+        language.connect("notify::selected", lambda d, _p: setattr(
+            preferences, "language", languages[d.get_selected()]))
+        self.settings_section(page, tr("Внешний вид"), [
+            self.settings_row("language", tr("Язык"), language,
+                              tr("Вступит в силу после перезапуска программы")),
+            self.settings_row("theme", tr("Тема"), self.linked(light_button, dark_button)),
+            self.settings_row("font", tr("Размер шрифта"), self.linked(smaller, size, larger)),
+        ])
+        self.settings_section(page, tr("Запуск"), [
+            self.settings_row("recent", tr("Открывать последний файл"),
+                              self.settings_switch("reopen_last"),
+                              tr("Если программа запущена без файла")),
+        ])
+        self.settings_section(page, tr("Редактор"), [
+            self.settings_row("strict", tr("Только стандартный markdown"),
+                              self.settings_switch("strict"),
+                              tr("Расширения показываются как текст; маркер и комментарии выключены")),
+            self.settings_row("numbers", tr("Номера строк"), self.settings_switch("line_numbers"),
+                              tr("В разметке: виды md и text|md")),
+            self.settings_row("columns", tr("Менять ширину колонок мышью"),
+                              self.settings_switch("resize_columns"),
+                              tr("Ширины хранятся в файле заметок, не в .md")),
+        ])
+        self.tool_window(tr("Настройки"), page, header=True, resizable=False, default_width=460)
 
     # ------------------------------------------------------------ связь с ядром
 
@@ -581,12 +767,18 @@ class Window(Gtk.ApplicationWindow):
             try:
                 value = web.evaluate_javascript_finish(result)
             except GLib.Error as e:
-                self.show_error("Ошибка редактора", e.message)
+                self.show_error(tr("Ошибка редактора"), e.message)
                 return
             if on_result:
                 on_result(value.to_string())
 
         self.web.evaluate_javascript(script, -1, None, None, None, done)
+
+    def page(self, script):
+        """Действие внутри страницы, доступное и из режима разметки."""
+        if self.ready:
+            self.web.grab_focus()
+            self.js(script)
 
     def run(self, command, arg=None):
         if self.ready:
@@ -650,15 +842,15 @@ class Window(Gtk.ApplicationWindow):
         self.table_insert.set_sensitive(not state["table"])  # таблицу в таблицу нельзя
         self.dirty = state["dirty"]
         self.update_title()
-        parts = [f"Слов: {state['words']}", f"Знаков: {state['chars']}"]
+        parts = [tr("Слов: {}", state['words']), tr("Знаков: {}", state['chars'])]
         if state["link"]:
-            parts.append(f"Ctrl+щелчок откроет {state['link']}")
+            parts.append(tr("Ctrl+щелчок откроет {}", state['link']))
         if self.doc.path:
             parts.append(str(self.doc.path))
-        attached = [f"картинки — {state['images']}"] if state["images"] else []
-        attached += ["заметки"] if state["notes"] else []
+        attached = [tr("картинки — {}", state['images'])] if state["images"] else []
+        attached += [tr("заметки")] if state["notes"] else []
         if attached:  # перед путём: длинный путь обрезается с конца
-            title = "Внутри .mdz" if common.is_mdz(self.doc.path) else "Связанные файлы"
+            title = tr("Внутри .mdz") if common.is_mdz(self.doc.path) else tr("Связанные файлы")
             parts.insert(2, f"{title}: {', '.join(attached)}")
         self.status.set_text("   |   ".join(parts))
 
@@ -675,7 +867,7 @@ class Window(Gtk.ApplicationWindow):
         try:
             doc, text = common.Document.open(path)
         except (OSError, UnicodeDecodeError) as e:
-            self.show_error("Не удалось открыть файл", f"{path}\n{e}")
+            self.show_error(tr("Не удалось открыть файл"), f"{path}\n{e}")
             return
         self.recent.add(doc.path)
         self.show_document(doc, text)
@@ -686,9 +878,8 @@ class Window(Gtk.ApplicationWindow):
                 f"{json.dumps(doc.notes)})")
         self.update_title()
         if doc.notes_broken:
-            self.show_error("Заметки не загружены",
-                            f"{common.notes_path(doc.file)}\nЭто не файл заметок редактора, "
-                            "он останется как есть.")
+            self.show_error(tr("Заметки не загружены"),
+                            tr("{}\nЭто не файл заметок редактора, он останется как есть.", common.notes_path(doc.file)))
         self.web.grab_focus()
 
     def confirm_discard(self, then):
@@ -697,9 +888,9 @@ class Window(Gtk.ApplicationWindow):
             if not dirty:
                 then()
                 return
-            self.ask(f"Сохранить изменения в «{self.doc.name}»?",
-                     "Без сохранения они будут потеряны.",
-                     ["Отмена", "Не сохранять", "Сохранить"], 2,
+            self.ask(tr("Сохранить изменения в «{}»?", self.doc.name),
+                     tr("Без сохранения они будут потеряны."),
+                     [tr("Отмена"), tr("Не сохранять"), tr("Сохранить")], 2,
                      lambda i: then() if i == 1 else self.save(then) if i == 2 else None)
 
         if self.ready:
@@ -727,7 +918,7 @@ class Window(Gtk.ApplicationWindow):
         markdown = Gtk.FileFilter(name="Markdown")
         for extension in common.EXTENSIONS:
             markdown.add_suffix(extension)
-        every = Gtk.FileFilter(name="Все файлы")
+        every = Gtk.FileFilter(name=tr("Все файлы"))
         every.add_pattern("*")
         filters.append(markdown)
         filters.append(every)
@@ -746,15 +937,15 @@ class Window(Gtk.ApplicationWindow):
                 self.load(path)
 
         self.confirm_discard(
-            lambda: self.file_dialog("Открыть").open(self, None, chosen))
+            lambda: self.file_dialog(tr("Открыть")).open(self, None, chosen))
 
     def save(self, then=None):
         if not self.doc.path:
             self.save_as(then)
         elif self.doc.changed_on_disk():
-            self.ask("Файл изменён другой программой",
-                     "Записать поверх него текст из редактора?",
-                     ["Отмена", "Перезаписать"], 0,
+            self.ask(tr("Файл изменён другой программой"),
+                     tr("Записать поверх него текст из редактора?"),
+                     [tr("Отмена"), tr("Перезаписать")], 0,
                      lambda i: self.write(self.doc.path, then) if i == 1 else None)
         else:
             self.write(self.doc.path, then)
@@ -768,9 +959,9 @@ class Window(Gtk.ApplicationWindow):
             if path:
                 self.write(Path(path), then)
 
-        dialog = self.file_dialog("Сохранить как")
+        dialog = self.file_dialog(tr("Сохранить как"))
         dialog.set_initial_name(
-            name or (self.doc.path.name if self.doc.path else "Без имени.md"))
+            name or (self.doc.path.name if self.doc.path else tr("Без имени.md")))
         dialog.save(self, None, chosen)
 
     def write(self, path, then=None):
@@ -787,31 +978,29 @@ class Window(Gtk.ApplicationWindow):
                 self.prepare(markdown, path, then)
                 return
             name = Path(path).stem
-            buttons = ["Отмена", "Оставить как есть"]
+            buttons = [tr("Отмена"), tr("Оставить как есть")]
             details = []
             if folder:
-                buttons.append("Отдельная папка")
-                details.append(f"Рядом лежат посторонние файлы. Можно создать папку «{name}»: "
-                               "документ переедет в неё вместе со связанными файлами.")
+                buttons.append(tr("Отдельная папка"))
+                details.append(tr("Рядом лежат посторонние файлы. Можно создать папку «{}»: документ переедет в неё вместе со связанными файлами.", name))
             if mdz:
-                buttons.append("Сохранить в .mdz")
-                details.append("Формат .mdz хранит всё это в одном файле.")
+                buttons.append(tr("Сохранить в .mdz"))
+                details.append(tr("Формат .mdz хранит всё это в одном файле."))
 
             def answered(choice):
                 if choice == 0:
                     return
-                if buttons[choice] == "Отдельная папка":
+                if buttons[choice] == tr("Отдельная папка"):
                     self.commit(markdown, path, then, folder=True)
-                elif buttons[choice] == "Сохранить в .mdz":
+                elif buttons[choice] == tr("Сохранить в .mdz"):
                     self.save_as(then, name + common.MDZ)
                 else:
                     self.doc.folder_declined |= folder
                     self.doc.mdz_declined |= mdz
                     self.prepare(markdown, path, then)
 
-            details.insert(0, "Кроме текста сохраняются: "
-                              f"{self.doc.attached(markdown, path)}.")
-            self.ask("У документа есть связанные файлы", "\n\n".join(details),
+            details.insert(0, tr("Кроме текста сохраняются: {}.", self.doc.attached(markdown, path)))
+            self.ask(tr("У документа есть связанные файлы"), "\n\n".join(details),
                      buttons, len(buttons) - 1, answered)
 
         self.get_document(got)
@@ -822,11 +1011,11 @@ class Window(Gtk.ApplicationWindow):
             try:
                 bundle = self.doc.bundle(markdown)
             except (OSError, UnicodeDecodeError) as e:
-                self.show_error("Не удалось сохранить файл", str(e))
+                self.show_error(tr("Не удалось сохранить файл"), str(e))
                 return
             if bundle.missing or bundle.skipped or bundle.has_outside():
-                self.ask("Сохранить в .mdz?", bundle.summary(),
-                         ["Отмена", "Сохранить"], 1,
+                self.ask(tr("Сохранить в .mdz?"), bundle.summary(),
+                         [tr("Отмена"), tr("Сохранить")], 1,
                          lambda i: self.commit(markdown, path, then) if i == 1 else None)
                 return
         self.commit(markdown, path, then)
@@ -836,7 +1025,7 @@ class Window(Gtk.ApplicationWindow):
             save = self.doc.save_to_folder if folder else self.doc.save
             text = save(markdown, path)
         except (OSError, UnicodeDecodeError) as e:
-            self.show_error("Не удалось сохранить файл", str(e))
+            self.show_error(tr("Не удалось сохранить файл"), str(e))
             return
         self.recent.add(self.doc.path)
         self.dirty = False
@@ -849,15 +1038,102 @@ class Window(Gtk.ApplicationWindow):
         if then:
             then()
 
+    # ------------------------------------------------------------ экспорт и печать
+
+    def export(self, kind):
+        """kind: "html", "pdf" или "print"."""
+        if not self.ready:
+            return
+        title = self.doc.path.stem if self.doc.path else tr("Без имени")
+
+        def built(web, result):
+            try:
+                html = web.call_async_javascript_function_finish(result).to_string()
+            except GLib.Error as e:
+                self.show_error(tr("Не удалось подготовить документ"), e.message)
+                return
+            html = common.embed_images(html, self.doc.file)
+            if kind == "print":
+                self.printed(html, None)
+            else:
+                self.choose_export(html, title, kind)
+
+        self.web.call_async_javascript_function(
+            f"return await md.exportHtml({json.dumps(title)})", -1, None, None, None, None, built)
+
+    def choose_export(self, html, title, kind):
+        def chosen(d, result):
+            try:
+                path = d.save_finish(result).get_path()
+            except GLib.Error:
+                return
+            if not path:
+                return
+            if kind == "pdf":
+                self.printed(html, path)
+                return
+            try:
+                common.replace_file(html.encode(), path)
+            except OSError as e:
+                self.show_error(tr("Не удалось сохранить файл"), str(e))
+
+        files = Gtk.FileFilter(name=kind.upper())
+        files.add_suffix(kind)
+        filters = Gio.ListStore.new(Gtk.FileFilter)
+        filters.append(files)
+        dialog = Gtk.FileDialog(title=tr("Экспорт в {}", kind.upper()), filters=filters,
+                                default_filter=files, initial_name=f"{title}.{kind}")
+        if self.doc.path:
+            dialog.set_initial_folder(Gio.File.new_for_path(str(self.doc.path.parent)))
+        dialog.save(self, None, chosen)
+
+    def printed(self, html, pdf, then=None):
+        """Печатает страницу в отдельном невидимом виде: в PDF по пути pdf
+        или через диалог печати."""
+        settings = WebKit.Settings(enable_javascript=False)
+        web = WebKit.WebView(settings=settings)
+        self.printing = web  # иначе вид исчезнет раньше, чем напечатает
+
+        def loaded(_web, event):
+            if event != WebKit.LoadEvent.FINISHED:
+                return
+            operation = WebKit.PrintOperation.new(web)
+            failed = []
+
+            def fail(_operation, error):
+                failed.append(error)
+                self.show_error(tr("Не удалось напечатать"), error.message)
+
+            def finished(*_):
+                self.printing = None
+                if then and not failed:
+                    then()
+
+            operation.connect("failed", fail)
+            operation.connect("finished", finished)
+            if pdf:
+                options = Gtk.PrintSettings()
+                # Имя принтера «в файл» переведено вместе с GTK.
+                options.set_printer(GLib.dgettext("gtk40", "Print to File"))
+                options.set(Gtk.PRINT_SETTINGS_OUTPUT_URI, Gio.File.new_for_path(pdf).get_uri())
+                options.set(Gtk.PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf")
+                operation.set_print_settings(options)
+                operation.print_()
+            else:
+                operation.run_dialog(self)
+
+        web.connect("load-changed", loaded)
+        web.load_html(html, None)
+
     def pack_document(self):
         """Пакуется файл с диска, поэтому несохранённое сначала записывается."""
         def checked(_markdown, dirty):
             if not self.doc.path:
                 self.save(self.confirm_pack)
             elif dirty:
-                self.ask(f"Сохранить изменения в «{self.doc.name}»?",
-                         "В архив попадает сохранённый файл.",
-                         ["Отмена", "Сохранить и запаковать"], 0,
+                self.ask(tr("Сохранить изменения в «{}»?", self.doc.name),
+                         tr("В архив попадает сохранённый файл."),
+                         [tr("Отмена"), tr("Сохранить и запаковать")], 0,
                          lambda i: self.save(self.confirm_pack) if i == 1 else None)
             else:
                 self.confirm_pack()
@@ -867,16 +1143,16 @@ class Window(Gtk.ApplicationWindow):
 
     def confirm_pack(self):
         if common.is_mdz(self.doc.path):
-            self.show_error("Упаковывать не нужно",
-                            f"Файл .mdz уже содержит все вложения.\n{self.doc.path}")
+            self.show_error(tr("Упаковывать не нужно"),
+                            tr("Файл .mdz уже содержит все вложения.\n{}", self.doc.path))
             return
         try:
             bundle = pack.Pack(self.doc.path)
         except (OSError, UnicodeDecodeError) as e:
-            self.show_error("Не удалось запаковать", str(e))
+            self.show_error(tr("Не удалось запаковать"), str(e))
             return
-        self.ask(f"Запаковать «{self.doc.name}»?", bundle.summary(),
-                 ["Отмена", "Запаковать"], 1,
+        self.ask(tr("Запаковать «{}»?", self.doc.name), bundle.summary(),
+                 [tr("Отмена"), tr("Запаковать")], 1,
                  lambda i: self.save_archive(bundle) if i == 1 else None)
 
     def save_archive(self, bundle):
@@ -890,16 +1166,16 @@ class Window(Gtk.ApplicationWindow):
             try:
                 bundle.write(path)
             except OSError as e:
-                self.show_error("Не удалось запаковать", str(e))
+                self.show_error(tr("Не удалось запаковать"), str(e))
                 return
-            self.show_error("Архив создан", path)
+            self.show_error(tr("Архив создан"), path)
 
-        archives = Gtk.FileFilter(name="Архив zip")
+        archives = Gtk.FileFilter(name=tr("Архив zip"))
         archives.add_suffix("zip")
         filters = Gio.ListStore.new(Gtk.FileFilter)
         filters.append(archives)
         dialog = Gtk.FileDialog(
-            title="Сохранить архив", filters=filters, default_filter=archives,
+            title=tr("Сохранить архив"), filters=filters, default_filter=archives,
             initial_folder=Gio.File.new_for_path(str(self.doc.path.parent)),
             initial_name=self.doc.path.stem + ".zip")
         dialog.save(self, None, chosen)
@@ -908,11 +1184,11 @@ class Window(Gtk.ApplicationWindow):
         link = common.classify_link(href, self.doc.file)
         if link and link[0] == "file" and self.doc.work \
                 and Path(link[1]).resolve().is_relative_to(self.doc.work.resolve()):
-            self.show_error("Файл внутри архива",
-                            "Документы внутри .mdz по ссылке не открываются.")
+            self.show_error(tr("Файл внутри архива"),
+                            tr("Документы внутри .mdz по ссылке не открываются."))
         elif not link:
-            self.show_error("Ссылка не открыта",
-                            f"Открываются только веб-адреса и markdown-файлы.\n{href}")
+            self.show_error(tr("Ссылка не открыта"),
+                            tr("Открываются только веб-адреса и markdown-файлы.\n{}", href))
         elif link[0] == "web":
             Gtk.UriLauncher(uri=link[1]).launch(self, None, None)
         else:
@@ -921,12 +1197,12 @@ class Window(Gtk.ApplicationWindow):
     def about(self):
         dialog = Gtk.AboutDialog(
             transient_for=self, modal=True, program_name="Markdown Editor",
-            logo_icon_name=APP_ID, comments=common.ABOUT,
+            logo_icon_name=APP_ID, comments=tr(common.ABOUT),
             version=common.VERSION, authors=[common.AUTHOR], copyright=common.COPYRIGHT,
             license_type=Gtk.License.MIT_X11)
         if common.REPOSITORY:
             dialog.set_website(common.REPOSITORY)
-            dialog.set_website_label("Репозиторий проекта")
+            dialog.set_website_label(tr("Репозиторий проекта"))
         dialog.present()
 
     def show_error(self, message, detail):
@@ -957,11 +1233,12 @@ class App(Gtk.Application):
 
     def do_startup(self):
         Gtk.Application.do_startup(self)
-        # Свои значки: в темах значок «сохранить» — стрелка «скачать» или дискета.
+        # Значок самого приложения.
         Gtk.IconTheme.get_for_display(Gdk.Display.get_default()).add_search_path(
             str(Path(__file__).resolve().parent / "icons"))
         Gtk.Window.set_default_icon_name(APP_ID)
         self.preferences = common.Preferences()
+        i18n.use(self.preferences.language)  # до построения окон
         apply_theme(self.preferences.theme)
         css = Gtk.CssProvider()
         css.load_from_string(CSS)
@@ -970,12 +1247,18 @@ class App(Gtk.Application):
         for action, accel in (("new", "<Control>n"), ("open", "<Control>o"),
                               ("save", "<Control>s"), ("save-as", "<Control><Shift>s"),
                               ("close", "<Control>w"), ("help", "F1"),
+                              ("find", "<Control>f"), ("replace", "<Control>h"),
+                              ("outline", "<Control><Shift>o"),
+                              ("print", "<Control>p"),
                             ("view-source", "<Control>slash"),
                             ("view-split", "<Control>backslash")):
             self.set_accels_for_action("win." + action, [accel])
 
     def do_activate(self):
-        Window(self).present()
+        path = None
+        if self.preferences.reopen_last and not self.get_windows():
+            path = next(iter(common.Recent().paths()), None)
+        Window(self, path).present()
 
     def do_open(self, files, _count, _hint):
         for file in files:
@@ -985,7 +1268,7 @@ class App(Gtk.Application):
 
 if __name__ == "__main__":
     if not common.INDEX.exists():
-        sys.exit("Не собрано веб-ядро: выполните npm install && npm run build")
+        sys.exit(tr("Не собрано веб-ядро: выполните npm install && npm run build"))
     GLib.set_application_name("Markdown Editor")
     GLib.set_prgname(APP_ID)
     sys.exit(App().run(sys.argv))

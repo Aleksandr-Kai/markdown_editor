@@ -6,18 +6,19 @@ A markdown editor where text looks formatted as you write: the service character
 hidden, and headings, tables, lists and images appear as in the finished document. Your
 files stay plain `.md`.
 
-![The README open in the editor: highlighter and a comment in the margin](docs/screenshot.png)
+![The README open in the editor: highlighter and a comment in the margin](docs/screenshot-en.png)
 
 The main version is for Linux (GTK 4, Wayland and X11). There is also a pywebview shell for
 Windows and macOS, which has not been tested on those systems yet.
 
-**The interface is currently in Russian only.**
 
 ## Features
 
 **Editing**
 
 - Headings, bold, italic, strikethrough, code, links, quotes, code blocks.
+- Syntax highlighting in code blocks that name their language.
+- GitHub alerts (`> [!NOTE]` and four more): coloured blocks, plain quotes in the file.
 - Bulleted and numbered lists, task lists with checkboxes.
 - You can type markup by hand: `# `, `- `, `1. `, `> `, `**text**` turn into formatting
   as you type.
@@ -33,9 +34,38 @@ Windows and macOS, which has not been tested on those systems yet.
 **Images**
 
 - Pick a file in a dialog; the path is written relative to the document.
+- Paste from the clipboard (`Ctrl+V`): the file is saved to `images/` next to the document.
 - Replace an image with one button in its corner; drag it to move it.
 - If an image lies above the document folder, the editor offers to copy it to `images/`.
 - An HTML `<img>` tag gets an icon: thumbnail on hover, viewer on click.
+
+**Formulas**
+
+- Inline `$…$` and display `$$…$$` in LaTeX notation, rendered with KaTeX.
+- Click a formula to edit its source; `Enter` (`Ctrl+Enter` in a block) closes, `Esc` reverts.
+- Typing `$x^2$` turns into a formula at once. Prices such as "$5 and $10" stay text.
+- This is a markdown extension: GitHub, Obsidian and Pandoc understand it, some tools do not.
+
+**Diagrams**
+
+- The diagram button inserts a block with a sample.
+- A `mermaid` code block is shown as a diagram; click it to edit the code.
+- The document is not changed. GitHub renders such blocks too, some tools show the code.
+
+**Search and navigation**
+
+- Find and replace (`Ctrl+F`, `Ctrl+H`) in the document and in the source.
+- Outline (`Ctrl+Shift+O`); `Ctrl+click` on a `#heading` link jumps to the section.
+- Wiki links and `H~2~O` get no special rendering, but are kept
+  intact.
+
+**Export and printing**
+
+- Export to a single HTML file (images, formulas and diagrams inside) and to PDF, print
+  (`Ctrl+P`).
+- The output uses light colours; comments are left out, highlighting stays. Raw HTML from the
+  document appears as text, as in the editor.
+- On Windows and macOS, save PDF from the print dialog.
 
 **Highlighter and comments**
 
@@ -46,8 +76,12 @@ Windows and macOS, which has not been tested on those systems yet.
 
 **Source**
 
-- A button in the status bar cycles the view: `text` — document, `md` — source,
-  `text|md` — both side by side.
+- A switch in the status bar: document, both side by side, source.
+- The interface is in English and Russian, following the system language by default.
+- The last file can be reopened at startup.
+- A “standard markdown only” mode shows extensions as text and turns the marker and comments off.
+- Side by side, the cursor position is highlighted in the other half: the word, or the whole line when
+  the cursor is at its end, and that half scrolls to the same height.
 - The source is editable, and what you type is saved without reformatting.
 
 **Files**
@@ -57,6 +91,8 @@ Windows and macOS, which has not been tested on those systems yet.
 - Pack: the document, linked local files and notes in a zip to send to someone.
 - When a document gets linked files (images or notes), the editor says so on saving and
   offers `.mdz` or a separate folder.
+
+The settings change the font size and turn on line numbers in the source view.
 
 Light and dark themes: follows the system at first, can be switched in the settings.
 
@@ -98,7 +134,7 @@ the notes file live next to the document.
 
 ### From source
 
-You need Python 3, GTK 4.12 or newer and WebKitGTK 6.0. On Ubuntu, Mint and Debian:
+You need Python 3, GTK 4.14 or newer and WebKitGTK 6.0. On Ubuntu, Mint and Debian:
 
 ```bash
 sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
@@ -157,6 +193,10 @@ the notes file `index.md.notes.json`. Rename it to `.zip` to open it without the
 | Ctrl+B, Ctrl+I, Ctrl+E | bold, italic, code |
 | Ctrl+K | link |
 | Ctrl+Shift+M, Ctrl+Alt+M | highlighter, comment |
+| Ctrl+Alt+F | formula |
+| Ctrl+F, Ctrl+H | find, replace |
+| Ctrl+Shift+O | outline |
+| Ctrl+P | print |
 | Ctrl+/, Ctrl+\ | source instead of the document, source side by side |
 | Ctrl+click | open a link |
 | F1 | help with all shortcuts |

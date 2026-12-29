@@ -1,5 +1,6 @@
 // Просмотр картинок из HTML-тегов <img>: значок рядом с тегом, миниатюра при
 // задержке мыши и простой просмотрщик по щелчку.
+import { t } from "./i18n.js";
 const IMG_TAG = /<img\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi;
 const ICON = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" '
   + 'stroke-width="1.4"><rect x="1.7" y="2.7" width="12.6" height="10.6" rx="1.5"/>'
@@ -29,7 +30,7 @@ export function splitImages(html) {
 function picture(url, alt, box) {
   const img = document.createElement("img");
   img.alt = alt;
-  img.onerror = () => box.replaceChildren(`Картинка не найдена: ${decodeURI(url)}`);
+  img.onerror = () => box.replaceChildren(t("Картинка не найдена: {}", decodeURI(url)));
   img.src = url;
   box.append(img);
   return img;
@@ -69,7 +70,7 @@ export function openViewer(url, alt) {
   const close = document.createElement("button");
   close.className = "close";
   close.textContent = "✕";
-  close.title = "Закрыть (Esc)";
+  close.title = t("Закрыть (Esc)");
   viewer.append(close);
   const done = () => {
     removeEventListener("keydown", keys, true);
@@ -96,7 +97,7 @@ export function imageIcon(src, alt, resolve) {
   button.type = "button";
   button.className = "img-icon";
   button.contentEditable = "false";
-  button.setAttribute("aria-label", `Показать картинку ${src}`);
+  button.setAttribute("aria-label", t("Показать картинку {}", src));
   button.innerHTML = ICON;
   button.onmousedown = (event) => event.preventDefault();
   button.onmouseenter = () => {
@@ -120,7 +121,7 @@ export function replaceButton(onclick) {
   button.type = "button";
   button.className = "img-replace";
   button.contentEditable = "false";
-  button.title = "Заменить картинку";
+  button.title = t("Заменить картинку");
   button.setAttribute("aria-label", button.title);
   button.innerHTML = REPLACE;
   button.onmousedown = (event) => event.preventDefault();

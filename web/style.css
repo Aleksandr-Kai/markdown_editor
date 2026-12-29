@@ -66,7 +66,15 @@ button:disabled { opacity: 0.45; }
   display: flex; justify-content: space-between; align-items: center;
   padding: 2px 6px 2px 10px; font-size: 10pt; white-space: pre;
 }
-#status button { min-width: 72px; min-height: 24px; padding: 0 10px; }
+#status .views {
+  display: flex; gap: 2px; padding: 2px; border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+}
+#status .views button {
+  border: 0; border-radius: 7px; background: none; min-height: 22px; padding: 2px 7px;
+  display: flex; align-items: center;
+}
+#status .views button.on { background: color-mix(in srgb, var(--fg) 14%, transparent); }
 #toolbar [inert] { opacity: 0.45; }
 
 #work { flex: 1; min-height: 0; display: flex; }
@@ -74,9 +82,9 @@ button:disabled { opacity: 0.45; }
 #source {
   flex: 1; min-width: 0; resize: none; border: 0; border-radius: 0; outline: none;
   margin: 0; padding: 24px 32px; background: var(--bg); color: var(--fg); tab-size: 4;
-  font: 10.5pt/1.5 monospace; white-space: pre-wrap;
+  white-space: pre-wrap;
 }
-#editor:not([hidden]) + #source { border-left: 1px solid color-mix(in srgb, var(--fg) 20%, transparent); }
+#editor:not([hidden]) + #sourcepane { border-left: 1px solid color-mix(in srgb, var(--fg) 20%, transparent); }
 #editor .milkdown { min-height: 100%; display: flex; flex-direction: column; }
 .ProseMirror {
   flex: 1; box-sizing: border-box; width: 100%; max-width: 860px; margin: 0 auto;
@@ -188,3 +196,115 @@ button.img-icon {
 .img-viewer img { margin: auto; max-width: 100%; max-height: 100%; cursor: zoom-in; }
 .img-viewer.actual img { max-width: none; max-height: none; cursor: zoom-out; }
 .img-viewer .close { position: fixed; top: 10px; right: 14px; }
+
+/* Формулы: щелчок по ним открывает запись LaTeX. */
+.math { cursor: pointer; }
+.math-block { display: block; margin: 0.8em 0; text-align: center; overflow-x: auto; }
+.math.editing, .math.ProseMirror-selectednode { outline: 2px solid #3584e4; border-radius: 3px; }
+.math-shown.empty { opacity: 0.5; font-style: italic; }
+.math-input {
+  font-family: monospace; font-size: 0.9em; color: inherit; background: transparent;
+  border: 1px solid #888; border-radius: 4px; padding: 2px 6px; margin-left: 6px;
+  vertical-align: middle; resize: none; max-width: 100%; white-space: pre;
+}
+.math-block .math-input { display: block; margin: 6px auto 4px; }
+.math-input[hidden] { display: none; }
+
+/* Поиск и замена */
+#find {
+  display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; background: var(--chrome);
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 15%, transparent); font-size: 10pt;
+}
+#find > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#find input:not([type="checkbox"]) { width: 260px; max-width: 100%; }
+#find [data-find="count"] { min-width: 5em; color: var(--dim); }
+.found { background: #e5c07b66; }
+.found.current { background: #e5a50a; color: #000; }
+/* Оглавление */
+#outline {
+  width: 220px; flex: none; overflow: auto; padding: 8px 4px; font-size: 10pt;
+  background: var(--chrome); border-right: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+}
+#outline button {
+  display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit;
+  font: inherit; padding: 3px 8px; cursor: pointer; border-radius: 4px;
+}
+#outline button:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+
+/* Диаграммы Mermaid: код свёрнут, пока курсор вне его; найденное поиском видно. */
+.diagram-code.folded:not(:has(.found)) { display: none; }
+.diagram { margin: 0.8em 0; text-align: center; overflow-x: auto; cursor: pointer; color: var(--dim); }
+.diagram svg { max-width: 100%; height: auto; }
+
+/* Подсветка кода: светлый и тёмный вариант по color-scheme темы. */
+.hljs-comment, .hljs-quote { color: light-dark(#6e7781, #8b949e); font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-doctag, .hljs-template-tag { color: light-dark(#cf222e, #ff7b72); }
+.hljs-string, .hljs-regexp, .hljs-addition { color: light-dark(#0a3069, #a5d6ff); }
+.hljs-number, .hljs-literal, .hljs-symbol, .hljs-attr, .hljs-attribute, .hljs-meta,
+.hljs-selector-id, .hljs-selector-class, .hljs-variable, .hljs-template-variable {
+  color: light-dark(#0550ae, #79c0ff);
+}
+.hljs-title, .hljs-section { color: light-dark(#8250df, #d2a8ff); }
+.hljs-type, .hljs-built_in, .hljs-bullet { color: light-dark(#953800, #ffa657); }
+.hljs-name, .hljs-selector-pseudo { color: light-dark(#116329, #7ee787); }
+.hljs-deletion { color: light-dark(#82071e, #ffa198); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: bold; }
+
+/* Алерты GitHub */
+.ProseMirror blockquote.alert { border-left: 4px solid var(--alert); color: inherit; }
+.alert-title { display: block; font-weight: 600; color: var(--alert); user-select: none; }
+.alert-marker { display: none; }
+.alert-note { --alert: light-dark(#0969da, #4493f8); }
+.alert-tip { --alert: light-dark(#1a7f37, #3fb950); }
+.alert-important { --alert: light-dark(#8250df, #ab7df8); }
+.alert-warning { --alert: light-dark(#9a6700, #d29922); }
+.alert-caution { --alert: light-dark(#cf222e, #f85149); }
+
+/* Значки панели */
+.icon {
+  width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; display: block; flex: none;
+}
+#toolbar button { padding: 3px 7px; display: flex; align-items: center; justify-content: center; }
+#toolbar .divider { width: 1px; align-self: stretch; margin: 4px; background: color-mix(in srgb, var(--fg) 20%, transparent); }
+button.with-icon { display: flex; align-items: center; gap: 10px; }
+
+/* Размер шрифта из настроек и номера строк разметки */
+.ProseMirror { font-size: var(--font-size, 11pt); }
+#sourcepane { flex: 1; min-width: 0; position: relative; display: flex; background: var(--bg); overflow: hidden; }
+#source, #gutter { font: calc(var(--font-size, 11pt) - 0.5pt)/1.5 monospace; overflow-wrap: break-word; }
+#source { background: transparent; position: relative; z-index: 1; }
+#gutter {
+  position: absolute; top: 0; left: 0; box-sizing: border-box; overflow: hidden;
+  padding: 24px 32px; white-space: pre-wrap; tab-size: 4; color: transparent;
+  pointer-events: none; counter-reset: line;
+}
+/* Копия короче поля на нижний отступ: добавляем его, чтобы прокрутка совпадала. */
+#gutter::after { content: ""; display: block; height: 24px; }
+#gutter > div { position: relative; counter-increment: line; }
+#gutter.numbers > div::before {
+  content: counter(line); position: absolute; right: calc(100% + 12px);
+  color: var(--dim); opacity: 0.7;
+}
+#sourcepane.numbered > #source, #sourcepane.numbered > #gutter { padding-left: 60px; }
+/* Окно настроек веб-панели */
+.settings-card { display: flex; flex-direction: column; min-width: 340px; }
+.settings-card strong { margin: 8px 0 4px; }
+.settings-card .row {
+  display: flex; align-items: center; gap: 10px; padding: 6px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.settings-card .row > span { flex: 1; }
+.settings-card .row output { min-width: 3.5em; text-align: center; }
+
+/* Место курсора из другой половины двойного вида */
+.synced, #gutter mark { background: color-mix(in srgb, var(--link) 25%, transparent); border-radius: 2px; }
+#gutter mark { color: transparent; }
+
+.alert-title .icon { display: inline-block; vertical-align: -0.2em; margin-right: 0.4em; width: 1.15em; height: 1.15em; }
+.settings-card small { color: var(--dim); }
+
+/* Только стандартный markdown: кнопки расширений и своих функций убраны */
+body.strict #toolbar .extra { display: none; }
+.icon .solid { fill: currentColor; stroke: none; }

@@ -85,14 +85,14 @@ sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
 
 ### Flatpak
 
-Для тех, кто не хочет ставить зависимости. Сборка один раз требует flatpak и сборщика:
+Для тех, кто не хочет ставить зависимости. Для сборки нужен flatpak, а также сборщик и SDK, которые ставятся один раз:
 
 ```bash
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
 ```bash
-flatpak install --user flathub org.flatpak.Builder
+flatpak install --system flathub org.flatpak.Builder org.gnome.Platform//50 org.gnome.Sdk//50
 ```
 
 ```bash

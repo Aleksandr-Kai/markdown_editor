@@ -86,15 +86,15 @@ The menu entry and the command point to the project folder, so do not move it af
 
 ### Flatpak
 
-For those who do not want to install the dependencies. Building needs flatpak and, once,
-the builder:
+For those who do not want to install the dependencies. Building needs flatpak and, installed
+once, the builder and the SDK:
 
 ```bash
-flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
 ```bash
-flatpak install --user flathub org.flatpak.Builder
+flatpak install --system flathub org.flatpak.Builder org.gnome.Platform//50 org.gnome.Sdk//50
 ```
 
 ```bash

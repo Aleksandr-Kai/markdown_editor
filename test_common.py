@@ -21,7 +21,8 @@ class DocumentTest(unittest.TestCase):
         self.assertEqual(text, "# A\n\ntext\n")
         doc.save(text)
         self.assertEqual(path.read_bytes(), b"\xef\xbb\xbf# A\r\n\r\ntext\r\n")
-        self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+        if os.name != "nt":  # в Windows прав Unix нет
+            self.assertEqual(path.stat().st_mode & 0o777, 0o640)
         self.assertEqual(os.listdir(self.dir), ["a.md"])
 
     def test_symlink_stays_a_link(self):
@@ -75,7 +76,7 @@ class DocumentTest(unittest.TestCase):
 
     def test_links(self):
         self.assertEqual(classify_link("https://a.b")[0], "web")
-        self.assertEqual(classify_link("b%20c.md", "/d/a.md"), ("file", "/d/b c.md"))
+        self.assertEqual(classify_link("b%20c.md", "/d/a.md"), ("file", str(Path("/d/b c.md"))))
         for bad in ("javascript:alert(1)", "run.sh", "file:///bin/sh",
                     "x.desktop", "//host/a.md", "#part"):
             self.assertIsNone(classify_link(bad, "/d/a.md"), bad)

@@ -61,6 +61,20 @@
 
 ## Установка в Linux
 
+### Готовый пакет Flatpak
+
+Скачайте `MarkdownEditor.flatpak` со [страницы релиза](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest) и установите:
+
+```bash
+flatpak install MarkdownEditor.flatpak
+```
+
+Flatpak сам докачает из Flathub окружение GNOME, если его ещё нет (сотни мегабайт). Сборщик
+и SDK не нужны. У программы полный доступ к файлам: рядом с документом лежат картинки и
+файл заметок.
+
+### Из исходников
+
 Нужны Python 3, GTK 4.12 или новее и WebKitGTK 6.0. В Ubuntu, Mint и Debian:
 
 ```bash
@@ -83,28 +97,13 @@ sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
 
 Ярлык и команда ссылаются на папку проекта, поэтому после установки не перемещайте её.
 
-### Flatpak
+## Windows и macOS
 
-Для тех, кто не хочет ставить зависимости. Для сборки нужен flatpak, а также сборщик и SDK, которые ставятся один раз:
+Для Windows скачайте `MarkdownEditor.exe` со [страницы релиза](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest). Нужен WebView2,
+в Windows 10 и 11 он обычно есть. Файл не подписан, поэтому Windows может предупредить
+о неизвестном издателе. На живой Windows интерфейс пока не проверялся.
 
-```bash
-flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-```
-
-```bash
-flatpak install --system flathub org.flatpak.Builder org.gnome.Platform//50 org.gnome.Sdk//50
-```
-
-```bash
-./flatpak/build.sh
-```
-
-Скрипт устанавливает программу и кладёт `MarkdownEditor.flatpak` в папку `release`. Доступ
-к файлам у неё полный: рядом с документом лежат картинки и файл заметок.
-
-## Запуск в Windows и macOS
-
-Нужен Python 3.10 или новее. В Windows нужен ещё WebView2, в Windows 10 и 11 он обычно есть.
+Запуск из исходников (Windows и macOS, Python 3.10 или новее):
 
 ```bash
 pip install -r desktop/requirements.txt
@@ -113,10 +112,6 @@ pip install -r desktop/requirements.txt
 ```bash
 python desktop/markdown_editor_desktop.py
 ```
-
-`desktop\build.bat` собирает один exe-файл в папку `release`.
-
-Тот же exe собирает GitHub Actions (`Windows exe`): запуском вручную или по тегу `v*`.
 
 ## Формат .mdz
 
@@ -157,6 +152,28 @@ npm install && npm run build
 ```bash
 python3 -m unittest
 ```
+
+### Сборка пакетов
+
+Нужна только тем, кто собирает пакеты сам. Для Flatpak один раз скачиваются сборщик и
+SDK, это несколько гигабайт:
+
+```bash
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+```bash
+flatpak install --system flathub org.flatpak.Builder org.gnome.Platform//50 org.gnome.Sdk//50
+```
+
+```bash
+./flatpak/build.sh
+```
+
+Скрипт устанавливает программу и кладёт `MarkdownEditor.flatpak` в папку `release`.
+
+`desktop\build.bat` собирает в Windows один exe-файл в папку `release`. Его же собирает
+GitHub Actions (`Windows exe`): запуском вручную или по тегу `v*`.
 
 ## Лицензия
 

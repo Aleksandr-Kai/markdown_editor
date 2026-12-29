@@ -62,6 +62,20 @@ Light and dark themes: follows the system at first, can be switched in the setti
 
 ## Installing on Linux
 
+### Flatpak package
+
+Download `MarkdownEditor.flatpak` from the [release page](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest) and install it:
+
+```bash
+flatpak install MarkdownEditor.flatpak
+```
+
+Flatpak fetches the GNOME runtime from Flathub if you do not have it yet (hundreds of
+megabytes). No builder or SDK is needed. The app has access to all your files: images and
+the notes file live next to the document.
+
+### From source
+
 You need Python 3, GTK 4.12 or newer and WebKitGTK 6.0. On Ubuntu, Mint and Debian:
 
 ```bash
@@ -84,30 +98,13 @@ This also adds the `mdedit file.md` command, usable from any folder.
 
 The menu entry and the command point to the project folder, so do not move it afterwards.
 
-### Flatpak
+## Windows and macOS
 
-For those who do not want to install the dependencies. Building needs flatpak and, installed
-once, the builder and the SDK:
+On Windows, download `MarkdownEditor.exe` from the [release page](https://github.com/Aleksandr-Kai/markdown_editor/releases/latest). It needs WebView2,
+usually present on Windows 10 and 11. The file is not signed, so Windows may warn about an
+unknown publisher. The interface has not been checked on a real Windows machine yet.
 
-```bash
-flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-```
-
-```bash
-flatpak install --system flathub org.flatpak.Builder org.gnome.Platform//50 org.gnome.Sdk//50
-```
-
-```bash
-./flatpak/build.sh
-```
-
-The script installs the app and puts `MarkdownEditor.flatpak` into `release`. The app has
-access to all your files: images and the notes file live next to the document.
-
-## Running on Windows and macOS
-
-You need Python 3.10 or newer. Windows also needs WebView2, usually present on Windows 10
-and 11.
+Running from source (Windows and macOS, Python 3.10 or newer):
 
 ```bash
 pip install -r desktop/requirements.txt
@@ -116,10 +113,6 @@ pip install -r desktop/requirements.txt
 ```bash
 python desktop/markdown_editor_desktop.py
 ```
-
-`desktop\build.bat` builds a single exe into the `release` folder.
-
-GitHub Actions (`Windows exe`) builds the same exe, started by hand or by a `v*` tag.
 
 ## The .mdz format
 
@@ -160,6 +153,28 @@ npm install && npm run build
 ```bash
 python3 -m unittest
 ```
+
+### Building packages
+
+Only needed if you build the packages yourself. For Flatpak, the builder and the SDK are
+downloaded once, several gigabytes:
+
+```bash
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+```
+
+```bash
+flatpak install --system flathub org.flatpak.Builder org.gnome.Platform//50 org.gnome.Sdk//50
+```
+
+```bash
+./flatpak/build.sh
+```
+
+The script installs the app and puts `MarkdownEditor.flatpak` into `release`.
+
+`desktop\build.bat` builds a single exe into `release` on Windows. GitHub Actions
+(`Windows exe`) builds the same exe, started by hand or by a `v*` tag.
 
 ## License
 
